@@ -20,6 +20,9 @@ canvas{display:block}
 #lobby button,#overlay button{padding:13px 20px;width:85%;max-width:300px;border:0;border-radius:10px;background:#f97316;color:white;font-weight:bold;font-size:16px}
 #status,#players{font-size:14px;max-width:320px}
 #start{display:none}
+#countdown{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:#0009;color:white;z-index:20;text-align:center;pointer-events:none}
+#countNumber{font-size:100px;color:#f97316;margin:0;text-shadow:0 0 25px #ff4500}
+#countdown p{font-size:24px;font-weight:bold}
 </style>
 </head>
 <body>
@@ -29,6 +32,7 @@ canvas{display:block}
 <span>🪙 Coins: <span id="coins">0</span></span>
 <span>👥 <span id="count">1</span>/4</span>
 </div>
+
 <div id="hint">Joystick: Move • Drag right side: Look</div>
 <div id="joystickZone"><div id="stick"></div></div>
 <button id="jump">JUMP</button>
@@ -45,6 +49,11 @@ canvas{display:block}
 <p id="room"></p>
 <div id="players"></div>
 <button id="start">START GAME</button>
+</div>
+
+<div id="countdown">
+<h1 id="countNumber">5</h1>
+<p>GET READY!</p>
 </div>
 
 <div id="overlay">
@@ -77,8 +86,10 @@ const auth=firebase.auth();
 let uid=null,roomCode=null,isHost=false,playing=false;
 let roomRef=null,playerRef=null,roomStatusRef=null;
 let remote={},lastSync=0,gameStarted=false;
+let countdownTimer=null,currentStartAt=null;
 
 const status=document.getElementById("status");
+
 auth.signInAnonymously().then(r=>{
 uid=r.user.uid;
 status.textContent="Connected! Create or join a room.";
@@ -125,16 +136,19 @@ return o;
 const player=new THREE.Group();
 scene.add(player);
 box(player,.75,.68,.4,shirt,0,.02,0);
+
 const head=new THREE.Group();
 head.position.y=.55;
 player.add(head);
 box(head,.52,.52,.48,skin,0,0,0);
 box(head,.54,.15,.50,hair,0,.27,0);
-const eye= new THREE.MeshBasicMaterial({color:0x111111});
+
+const eye=new THREE.MeshBasicMaterial({color:0x111111});
 box(head,.055,.06,.025,eye,-.12,.02,.25);
 box(head,.055,.06,.025,eye,.12,.02,.25);
 
 const arms=[],legs=[];
+
 for(const x of [-.48,.48]){
 const a=new THREE.Group();
 a.position.set(x,.28,0);
@@ -142,6 +156,7 @@ player.add(a);
 box(a,.25,.62,.28,skin,0,-.3,0);
 arms.push(a);
 }
+
 for(const x of [-.2,.2]){
 const l=new THREE.Group();
 l.position.set(x,-.34,0);
@@ -153,6 +168,7 @@ legs.push(l);
 
 // PLATFORMS
 let platforms=[],coins=[];
+
 function platform(x,y,z,color,w=3.2){
 const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,.5,w),mat(color));
 mesh.position.set(x,y,z);
@@ -161,10 +177,12 @@ mesh.receiveShadow=true;
 scene.add(mesh);
 platforms.push({mesh,x,y,z,w});
 }
+
 function buildWorld(){
 platforms.forEach(p=>scene.remove(p.mesh));
 coins.forEach(c=>scene.remove(c.mesh));
-platforms=[];coins=[];
+platforms=[];
+coins=[];
 
 const base=new THREE.Mesh(new THREE.BoxGeometry(14,.6,14),mat(0x334155));
 base.position.y=0;
@@ -172,13 +190,16 @@ scene.add(base);
 platforms.push({mesh:base,x:0,y:0,z:0,w:14});
 
 const colors=[0x38bdf8,0x818cf8,0xf472b6,0x2dd4bf];
+
 for(let i=1;i<=45;i++){
 const angle=i*.65;
 const radius=2+(i%5)*1.3;
 const x=Math.cos(angle)*radius;
 const z=Math.sin(angle)*radius;
 const y=i*1.9;
+
 platform(x,y,z,colors[i%4]);
+
 if(i%2===0){
 const c=new THREE.Mesh(
 new THREE.CylinderGeometry(.38,.38,.14,16),
@@ -197,6 +218,7 @@ buildWorld();
 const lavaMat=new THREE.MeshStandardMaterial({
 color:0xff4b08,emissive:0xff2400,emissiveIntensity:1.5
 });
+
 const lava=new THREE.Mesh(new THREE.BoxGeometry(36,40,36),lavaMat);
 scene.add(lava);
 
@@ -206,11 +228,18 @@ const half=.96;
 
 function reset(){
 player.position.set(0,1.26,0);
-vy=0;grounded=false;coinCount=0;maxHeight=0;
-yaw=0;pitch=.28;gameOver=false;
+vy=0;
+grounded=false;
+coinCount=0;
+maxHeight=0;
+yaw=0;
+pitch=.28;
+gameOver=false;
 lava.position.y=-23.5;
+
 document.getElementById("coins").textContent=0;
 document.getElementById("height").textContent=0;
+
 buildWorld();
 document.getElementById("overlay").style.display="none";
 }
@@ -219,50 +248,82 @@ document.getElementById("overlay").style.display="none";
 let joyX=0,joyY=0,joyActive=false,joyId=null;
 const zone=document.getElementById("joystickZone");
 const stick=document.getElementById("stick");
+
 function joystick(x,y){
 const r=zone.getBoundingClientRect();
 let dx=x-(r.left+r.width/2),dy=y-(r.top+r.height/2);
 const d=Math.hypot(dx,dy);
+
 if(d>40){dx=dx/d*40;dy=dy/d*40;}
-joyX=dx/40;joyY=dy/40;
+
+joyX=dx/40;
+joyY=dy/40;
 stick.style.transform=`translate(${dx}px,${dy}px)`;
 }
+
 zone.addEventListener("pointerdown",e=>{
-e.preventDefault();joyActive=true;joyId=e.pointerId;
-zone.setPointerCapture(e.pointerId);joystick(e.clientX,e.clientY);
+e.preventDefault();
+joyActive=true;
+joyId=e.pointerId;
+zone.setPointerCapture(e.pointerId);
+joystick(e.clientX,e.clientY);
 });
+
 zone.addEventListener("pointermove",e=>{
 if(joyActive&&e.pointerId===joyId)joystick(e.clientX,e.clientY);
 });
+
 function stopJoy(e){
 if(e.pointerId===joyId){
-joyActive=false;joyId=null;joyX=joyY=0;
+joyActive=false;
+joyId=null;
+joyX=joyY=0;
 stick.style.transform="translate(0,0)";
-}}
+}
+}
+
 zone.addEventListener("pointerup",stopJoy);
 zone.addEventListener("pointercancel",stopJoy);
 
 // CAMERA LOOK
 let looking=false,lastX=0,lastY=0,lookId=null;
+
 renderer.domElement.addEventListener("pointerdown",e=>{
 if(e.clientX>165){
-looking=true;lookId=e.pointerId;
-lastX=e.clientX;lastY=e.clientY;
+looking=true;
+lookId=e.pointerId;
+lastX=e.clientX;
+lastY=e.clientY;
 renderer.domElement.setPointerCapture(e.pointerId);
-}});
+}
+});
+
 renderer.domElement.addEventListener("pointermove",e=>{
 if(looking&&e.pointerId===lookId){
 yaw-=(e.clientX-lastX)*.006;
 pitch=Math.max(-.15,Math.min(.95,pitch+(e.clientY-lastY)*.005));
-lastX=e.clientX;lastY=e.clientY;
-}});
-function stopLook(e){if(e.pointerId===lookId){looking=false;lookId=null;}}
+lastX=e.clientX;
+lastY=e.clientY;
+}
+});
+
+function stopLook(e){
+if(e.pointerId===lookId){looking=false;lookId=null;}
+}
+
 renderer.domElement.addEventListener("pointerup",stopLook);
 renderer.domElement.addEventListener("pointercancel",stopLook);
 
-function jump(){if(grounded&&!gameOver){vy=.29;grounded=false;}}
+function jump(){
+if(playing&&grounded&&!gameOver){
+vy=.29;
+grounded=false;
+}
+}
+
 document.getElementById("jump").addEventListener("pointerdown",e=>{
-e.preventDefault();jump();
+e.preventDefault();
+jump();
 });
 
 // REMOTE PLAYERS
@@ -277,90 +338,210 @@ return g;
 function watchPlayers(){
 roomRef.child("players").on("value",snap=>{
 const data=snap.val()||{};
+
 document.getElementById("count").textContent=Object.keys(data).length;
 const list=document.getElementById("players");
 list.textContent="";
+
 Object.entries(data).forEach(([id,p])=>{
 const line=document.createElement("div");
 line.textContent=(id===uid?"⭐ ":"🧍 ")+(p.name||"Player");
 list.appendChild(line);
+
 if(id!==uid){
 if(!remote[id])remote[id]=makeRemote();
 remote[id].position.set(p.x||0,p.y||0,p.z||0);
 remote[id].rotation.y=p.rotation||0;
 }
 });
+
 Object.keys(remote).forEach(id=>{
-if(!data[id]){scene.remove(remote[id]);delete remote[id];}
+if(!data[id]){
+scene.remove(remote[id]);
+delete remote[id];
+}
 });
 });
 }
 
+// COUNTDOWN
+function startCountdown(startAt){
+
+if(currentStartAt===startAt)return;
+currentStartAt=startAt;
+
+clearInterval(countdownTimer);
+playing=false;
+gameStarted=false;
+
+reset();
+
+document.getElementById("lobby").style.display="none";
+
+const screen=document.getElementById("countdown");
+const number=document.getElementById("countNumber");
+const message=screen.querySelector("p");
+
+screen.style.display="flex";
+
+countdownTimer=setInterval(()=>{
+
+const remaining=Math.ceil((startAt-Date.now())/1000);
+
+if(remaining>0){
+number.textContent=remaining;
+message.textContent="GET READY!";
+}
+else if(remaining===0){
+number.textContent="GO!";
+message.textContent="SURVIVE THE LAVA!";
+}
+else{
+clearInterval(countdownTimer);
+screen.style.display="none";
+playing=true;
+gameStarted=true;
+}
+
+},50);
+}
+
+// ROOM
 async function enterRoom(code,host){
+
 if(!uid)return alert("Wait for Firebase connection.");
-roomCode=code;isHost=host;
+
+roomCode=code;
+isHost=host;
 roomRef=db.ref("rooms/"+code);
+
 const playersRef=roomRef.child("players");
 const snap=await playersRef.once("value");
-if(snap.numChildren()>=4){roomCode=null;return alert("Room is full.");}
-if((await roomRef.child("status").once("value")).val()!=="waiting"){
-roomCode=null;return alert("Game already started.");
+
+if(snap.numChildren()>=4){
+roomCode=null;
+return alert("Room is full.");
 }
+
+if((await roomRef.child("status").once("value")).val()!=="waiting"){
+roomCode=null;
+return alert("Game already started.");
+}
+
 playerRef=playersRef.child(uid);
+
 await playerRef.set({
 name:document.getElementById("name").value.trim().slice(0,15)||"Player",
 x:0,y:1.26,z:0,rotation:0
 });
+
 playerRef.onDisconnect().remove();
+
 watchPlayers();
+
 document.getElementById("room").textContent="ROOM CODE: "+code;
 document.getElementById("status").textContent="Waiting for players...";
 document.getElementById("start").style.display=host?"block":"none";
+
 roomStatusRef=roomRef.child("status");
+
 roomStatusRef.on("value",s=>{
-if(s.val()==="playing"){
-playing=true;
-document.getElementById("lobby").style.display="none";
-}});
+
+const data=s.val();
+
+if(data==="waiting"){
+return;
+}
+
+if(data&&data.state==="countdown"&&data.startAt){
+startCountdown(data.startAt);
+}
+
+});
 }
 
 document.getElementById("create").onclick=async()=>{
+
 if(!uid)return alert("Connecting...");
+
 let code;
+
 do{
 code=String(Math.floor(100000+Math.random()*900000));
 }while((await db.ref("rooms/"+code).once("value")).exists());
+
 await db.ref("rooms/"+code).child("meta").set({host:uid});
 await db.ref("rooms/"+code).child("status").set("waiting");
+
 await enterRoom(code,true);
 };
 
 document.getElementById("join").onclick=async()=>{
+
 const code=document.getElementById("code").value.trim();
+
 if(!/^\d{6}$/.test(code))return alert("Enter a 6-digit code.");
+
 const snap=await db.ref("rooms/"+code).once("value");
+
 if(!snap.exists())return alert("Room not found.");
+
 await enterRoom(code,false);
 };
 
 document.getElementById("quick").onclick=async()=>{
+
 if(!uid)return alert("Connecting...");
-const snap=await db.ref("rooms").orderByChild("status").equalTo("waiting").limitToFirst(30).once("value");
+
+const snap=await db.ref("rooms")
+.orderByChild("status")
+.equalTo("waiting")
+.limitToFirst(30)
+.once("value");
+
 let joined=false;
+
 for(const [code,r] of Object.entries(snap.val()||{})){
+
 if(Object.keys(r.players||{}).length<4){
+
 try{
 await enterRoom(code,false);
-if(roomCode){joined=true;break;}
-}catch(e){console.log(e);}
+
+if(roomCode){
+joined=true;
+break;
+}
+
+}catch(e){
+console.log(e);
 }
 }
-if(!joined&&!roomCode)document.getElementById("create").click();
+}
+
+if(!joined&&!roomCode){
+document.getElementById("create").click();
+}
 };
 
+// START GAME
 document.getElementById("start").onclick=async()=>{
+
 if(!isHost||!roomCode)return;
-await roomRef.child("status").set("playing");
+
+const button=document.getElementById("start");
+button.disabled=true;
+
+try{
+await roomRef.child("status").set({
+state:"countdown",
+startAt:Date.now()+5000
+});
+}catch(e){
+alert("Could not start game: "+e.message);
+button.disabled=false;
+}
+
 };
 
 document.getElementById("again").onclick=()=>{
@@ -369,91 +550,138 @@ location.reload();
 
 // GAME LOOP
 const clock=new THREE.Clock();
+
 function animate(){
+
 requestAnimationFrame(animate);
+
 const delta=Math.min(clock.getDelta(),.05);
 
 if(playing&&!gameOver){
+
 const fx=-Math.sin(yaw),fz=-Math.cos(yaw);
 const rx=Math.cos(yaw),rz=-Math.sin(yaw);
 const speed=.14;
+
 const mx=(fx*(-joyY)+rx*joyX)*speed;
 const mz=(fz*(-joyY)+rz*joyX)*speed;
+
 player.position.x=Math.max(-15,Math.min(15,player.position.x+mx));
 player.position.z=Math.max(-15,Math.min(15,player.position.z+mz));
+
 const moving=Math.hypot(mx,mz)>.003;
+
 if(moving)player.rotation.y=Math.atan2(mx,mz);
 
 const t=clock.elapsedTime*10;
+
 if(moving&&grounded){
 legs[0].rotation.x=Math.sin(t)*.55;
 legs[1].rotation.x=-Math.sin(t)*.55;
 arms[0].rotation.x=-Math.sin(t)*.4;
 arms[1].rotation.x=Math.sin(t)*.4;
-}else if(grounded){
+}
+else if(grounded){
 [...legs,...arms].forEach(a=>a.rotation.x*=.75);
 }
-if(!grounded){arms.forEach(a=>a.rotation.x=-.9);}
+
+if(!grounded){
+arms.forEach(a=>a.rotation.x=-.9);
+}
 
 const oldBottom=player.position.y-half;
+
 vy-=.0145;
 player.position.y+=vy;
 grounded=false;
+
 for(const p of platforms){
+
 const top=p.y+.25;
-if(vy<=0&&Math.abs(player.position.x-p.x)<p.w/2+.25&&
+
+if(vy<=0&&
+Math.abs(player.position.x-p.x)<p.w/2+.25&&
 Math.abs(player.position.z-p.z)<p.w/2+.25&&
-oldBottom>=top-.18&&player.position.y-half<=top){
-player.position.y=top+half;vy=0;grounded=true;
+oldBottom>=top-.18&&
+player.position.y-half<=top){
+
+player.position.y=top+half;
+vy=0;
+grounded=true;
 }
 }
+
 coins.forEach(c=>{
 if(!c.taken){
+
 c.mesh.rotation.y+=delta*2;
+
 if(player.position.distanceTo(c.mesh.position)<1.1){
-c.taken=true;c.mesh.visible=false;coinCount++;
+c.taken=true;
+c.mesh.visible=false;
+coinCount++;
 }
-}});
+}
+});
+
 maxHeight=Math.max(maxHeight,Math.max(0,Math.floor(player.position.y)));
+
 lava.position.y+=.022+maxHeight*.00018;
+
 lavaMat.emissiveIntensity=1.2+Math.sin(clock.elapsedTime*3)*.3;
 lavaLight.intensity=2+Math.sin(clock.elapsedTime*2)*.5;
 
 const d=8.5;
+
 camera.position.set(
 player.position.x+Math.sin(yaw)*Math.cos(pitch)*d,
 player.position.y+Math.sin(pitch)*d+1.2,
 player.position.z+Math.cos(yaw)*Math.cos(pitch)*d
 );
-camera.lookAt(player.position.x,player.position.y+.3,player.position.z);
+
+camera.lookAt(
+player.position.x,
+player.position.y+.3,
+player.position.z
+);
 
 document.getElementById("height").textContent=maxHeight;
 document.getElementById("coins").textContent=coinCount;
 
 if(roomCode&&Date.now()-lastSync>120){
+
 lastSync=Date.now();
+
 playerRef.update({
-x:player.position.x,y:player.position.y,z:player.position.z,
+x:player.position.x,
+y:player.position.y,
+z:player.position.z,
 rotation:player.rotation.y
 }).catch(console.error);
+
 }
 
 if(player.position.y-half<=lava.position.y+20){
+
 gameOver=true;
+
 document.getElementById("result").textContent=
 "Height: "+maxHeight+"m | Coins: "+coinCount;
+
 document.getElementById("overlay").style.display="flex";
+
 }
 }
+
 renderer.render(scene,camera);
 }
 
-document.getElementById("again").onclick=()=>location.reload();
 window.addEventListener("resize",()=>{
 camera.aspect=innerWidth/innerHeight;
 camera.updateProjectionMatrix();
 renderer.setSize(innerWidth,innerHeight);
 });
+
 reset();
 animate();
 </script>
