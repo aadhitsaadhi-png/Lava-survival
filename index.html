@@ -1,0 +1,397 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Mountain Climbing 3D V3</title>
+<style>
+*{box-sizing:border-box;user-select:none}
+body{margin:0;overflow:hidden;background:#8bc9e9;font-family:Arial;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;top:12px;left:12px;color:white;background:#101820bb;padding:12px;border-radius:12px;font-size:13px;line-height:1.7;pointer-events:none}
+#top{position:fixed;top:12px;right:12px;display:flex;gap:8px}
+.small{background:#101820cc;color:white;border:1px solid #ffffff55;padding:9px;border-radius:9px}
+#controls{position:fixed;bottom:18px;left:15px;right:15px;display:flex;justify-content:space-between;align-items:end}
+#joy{width:130px;height:130px;border:2px solid #ffffffaa;background:#ffffff30;border-radius:50%;position:relative;touch-action:none}
+#knob{position:absolute;width:48px;height:48px;background:#ffffffdd;border-radius:50%;left:39px;top:39px}
+#buttons{display:grid;grid-template-columns:70px 70px;gap:9px}
+.action{height:62px;border:1px solid #ffffff99;border-radius:15px;background:#172b40dd;color:white;font-weight:bold;font-size:13px}
+#look{position:fixed;top:90px;right:0;width:55%;height:40%;touch-action:none}
+#stamina{position:fixed;bottom:165px;right:20px;width:140px;height:10px;background:#1119;border-radius:10px;overflow:hidden}
+#bar{height:100%;width:100%;background:#e9d34a}
+#map{position:fixed;top:85px;right:12px;width:105px;height:105px;background:#243e2c;border:2px solid white;border-radius:8px}
+#message{position:fixed;top:48%;left:50%;transform:translate(-50%,-50%);color:white;background:#101820cc;padding:15px;border-radius:12px;display:none;text-align:center}
+</style>
+</head>
+<body>
+<div id="hud">
+<b>MOUNTAIN CLIMBING V3</b><br>
+Altitude: <span id="alt">0</span> m<br>
+Stamina: <span id="st">100</span>%<br>
+Mode: <span id="mode">Exploring</span><br>
+Position: <span id="pos">0, 0</span>
+</div>
+<div id="top">
+<button class="small" onclick="toggleMap()">MAP</button>
+<button class="small" onclick="togglePause()">Ⅱ</button>
+</div>
+<canvas id="map"></canvas>
+<div id="look"></div>
+<div id="stamina"><div id="bar"></div></div>
+<div id="controls">
+<div id="joy"><div id="knob"></div></div>
+<div id="buttons">
+<button class="action" id="jump">JUMP</button>
+<button class="action" id="climb">CLIMB</button>
+<button class="action" id="sprint">SPRINT</button>
+<button class="action" id="reset">RESET</button>
+</div>
+</div>
+<div id="message">PAUSED<br><br>Tap the pause button to continue</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+
+// SCENE
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x91c8e9);
+scene.fog=new THREE.Fog(0x91c8e9,350,1900);
+
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,5000);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputEncoding=THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+// LIGHT
+scene.add(new THREE.HemisphereLight(0xdaf1ff,0x46543b,1.6));
+const sun=new THREE.DirectionalLight(0xfff2d4,2.2);
+sun.position.set(-300,800,400);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-600;
+sun.shadow.camera.right=600;
+sun.shadow.camera.top=600;
+sun.shadow.camera.bottom=-600;
+scene.add(sun);
+
+// TERRAIN
+const WORLD=4000;
+const SEG=220;
+
+function heightAt(x,z){
+const hills=
+Math.sin(x*.0022)*Math.cos(z*.002)*65+
+Math.sin(x*.006+z*.004)*22+
+Math.cos(z*.009-x*.002)*15+
+Math.sin(x*.018)*5;
+const p1=390*Math.exp(-((x-400)**2+(z+250)**2)/230000);
+const p2=270*Math.exp(-((x+650)**2+(z-500)**2)/260000);
+const p3=200*Math.exp(-((x-1000)**2+(z-900)**2)/200000);
+return Math.max(0,hills+p1+p2+p3);
+}
+
+const terrainGeo=new THREE.PlaneGeometry(WORLD,WORLD,SEG,SEG);
+terrainGeo.rotateX(-Math.PI/2);
+const vertices=terrainGeo.attributes.position;
+const colors=[];
+for(let i=0;i<vertices.count;i++){
+let x=vertices.getX(i),z=vertices.getZ(i);
+let h=heightAt(x,z);
+vertices.setY(i,h);
+let c;
+if(h>300)c=new THREE.Color(0xb9c6c9);
+else if(h>210)c=new THREE.Color(0x777c73);
+else if(h>120)c=new THREE.Color(0x657b50);
+else c=new THREE.Color(0x365d36);
+colors.push(c.r,c.g,c.b);
+}
+terrainGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+terrainGeo.computeVertexNormals();
+
+const terrain=new THREE.Mesh(terrainGeo,new THREE.MeshStandardMaterial({
+vertexColors:true,roughness:1
+}));
+terrain.receiveShadow=true;
+scene.add(terrain);
+
+// MOUNTAIN ROCKS
+function rock(x,z,r,h){
+const mesh=new THREE.Mesh(
+new THREE.ConeGeometry(r,h,7),
+new THREE.MeshStandardMaterial({color:0x737b7c,roughness:1})
+);
+mesh.position.set(x,heightAt(x,z)+h/2,z);
+mesh.rotation.y=Math.random()*5;
+mesh.castShadow=true;
+scene.add(mesh);
+const cap=new THREE.Mesh(
+new THREE.ConeGeometry(r*.48,h*.48,7),
+new THREE.MeshStandardMaterial({color:0xe8eff0,roughness:1})
+);
+cap.position.set(x,heightAt(x,z)+h*.78,z);
+scene.add(cap);
+}
+rock(400,-250,180,360);
+rock(-650,500,135,250);
+rock(1000,900,160,300);
+rock(-1100,-700,150,270);
+rock(1200,-900,120,240);
+
+// TREES
+const treeMaterial=new THREE.MeshStandardMaterial({color:0x174627});
+const trunkMaterial=new THREE.MeshStandardMaterial({color:0x60402b});
+const treeGeo=new THREE.ConeGeometry(5,19,7);
+const trunkGeo=new THREE.CylinderGeometry(1,1.5,5,6);
+const treeGroup=new THREE.Group();
+for(let i=0;i<750;i++){
+let x=Math.random()*2800-1400;
+let z=Math.random()*2800-1400;
+let h=heightAt(x,z);
+if(h<115){
+let t=new THREE.Mesh(treeGeo,treeMaterial);
+t.position.set(x,h+11,z);
+treeGroup.add(t);
+let trunk=new THREE.Mesh(trunkGeo,trunkMaterial);
+trunk.position.set(x,h+2,z);
+treeGroup.add(trunk);
+}
+}
+scene.add(treeGroup);
+
+// CLOUDS
+const cloudMaterial=new THREE.MeshStandardMaterial({color:0xffffff});
+for(let i=0;i<30;i++){
+let cloud=new THREE.Group();
+for(let j=0;j<5;j++){
+let puff=new THREE.Mesh(new THREE.SphereGeometry(20+Math.random()*13,10,8),cloudMaterial);
+puff.position.set(j*20,Math.random()*8,Math.random()*12);
+cloud.add(puff);
+}
+cloud.position.set(Math.random()*3000-1500,350+Math.random()*180,Math.random()*3000-1500);
+scene.add(cloud);
+}
+
+// PLAYER
+const player=new THREE.Group();
+scene.add(player);
+
+const skin=new THREE.MeshStandardMaterial({color:0xd9a27c});
+const shirt=new THREE.MeshStandardMaterial({color:0x176ed1});
+const pants=new THREE.MeshStandardMaterial({color:0x202b39});
+const shoe=new THREE.MeshStandardMaterial({color:0x252525});
+
+function part(parent,w,h,d,mat,x,y,z){
+let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+m.position.set(x,y,z);
+m.castShadow=true;
+parent.add(m);
+return m;
+}
+
+const body=part(player,1.5,2,.8,shirt,0,2.4,0);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.58,18,16),skin);
+head.position.y=4;
+head.castShadow=true;
+player.add(head);
+const legs=[],arms=[];
+for(let i=0;i<2;i++){
+let x=i===0?-.42:.42;
+let leg=part(player,.55,1.5,.55,pants,x,.9,0);
+legs.push(leg);
+part(player,.6,.25,.8,shoe,x,.15,.08);
+let arm=part(player,.42,1.5,.42,shirt,i===0?-.98:.98,2.5,0);
+arms.push(arm);
+}
+player.position.set(0,heightAt(0,0),0);
+
+// MOVEMENT
+let yaw=0,pitch=.15;
+let mx=0,mz=0;
+let velocityY=0;
+let jumping=false;
+let climbing=false;
+let sprinting=false;
+let paused=false;
+let stamina=100;
+let walkTime=0;
+let cameraDistance=9;
+
+const clock=new THREE.Clock();
+
+function movePlayer(dt){
+let forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+let right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+let dir=forward.multiplyScalar(-mz).add(right.multiplyScalar(mx));
+let moving=dir.length()>.08;
+if(dir.length()>1)dir.normalize();
+
+let speed=sprinting&&stamina>0?20:climbing?4:10;
+if(sprinting&&moving&&stamina>0)stamina-=19*dt;
+else stamina=Math.min(100,stamina+9*dt);
+
+if(climbing){
+speed=5;
+if(mz<-.1)player.position.y+=speed*dt;
+if(mz>.1)player.position.y-=speed*dt;
+}else{
+player.position.x+=dir.x*speed*dt;
+player.position.z+=dir.z*speed*dt;
+}
+
+if(moving){
+player.rotation.y=Math.atan2(dir.x,dir.z);
+walkTime+=dt*speed;
+legs[0].rotation.x=Math.sin(walkTime)*.65;
+legs[1].rotation.x=-Math.sin(walkTime)*.65;
+arms[0].rotation.x=-Math.sin(walkTime)*.5;
+arms[1].rotation.x=Math.sin(walkTime)*.5;
+}else{
+legs.forEach(l=>l.rotation.x=0);
+arms.forEach(a=>a.rotation.x=0);
+}
+
+let ground=heightAt(player.position.x,player.position.z);
+if(!climbing){
+velocityY-=24*dt;
+player.position.y+=velocityY*dt;
+if(player.position.y<=ground){
+player.position.y=ground;
+velocityY=0;
+jumping=false;
+}
+}else{
+player.position.y=Math.max(ground,player.position.y);
+}
+
+player.position.x=THREE.MathUtils.clamp(player.position.x,-1950,1950);
+player.position.z=THREE.MathUtils.clamp(player.position.z,-1950,1950);
+
+document.getElementById('alt').textContent=Math.round(player.position.y);
+document.getElementById('st').textContent=Math.round(stamina);
+document.getElementById('bar').style.width=stamina+'%';
+document.getElementById('pos').textContent=
+Math.round(player.position.x)+', '+Math.round(player.position.z);
+}
+
+function updateCamera(){
+let horizontal=cameraDistance*Math.cos(pitch);
+let target=new THREE.Vector3(
+player.position.x+Math.sin(yaw)*horizontal,
+player.position.y+4+cameraDistance*Math.sin(pitch),
+player.position.z+Math.cos(yaw)*horizontal
+);
+camera.position.lerp(target,.13);
+camera.lookAt(player.position.x,player.position.y+2.2,player.position.z);
+}
+
+// JOYSTICK
+const joy=document.getElementById('joy');
+const knob=document.getElementById('knob');
+let joyActive=false;
+function joystick(e){
+const r=joy.getBoundingClientRect();
+let x=e.clientX-r.left-65;
+let y=e.clientY-r.top-65;
+let len=Math.hypot(x,y);
+if(len>46){x=x/len*46;y=y/len*46;}
+knob.style.left=(65+x-24)+'px';
+knob.style.top=(65+y-24)+'px';
+mx=x/46;mz=y/46;
+}
+joy.addEventListener('pointerdown',e=>{
+joyActive=true;joy.setPointerCapture(e.pointerId);joystick(e);
+});
+joy.addEventListener('pointermove',e=>{if(joyActive)joystick(e);});
+function stopJoy(){
+joyActive=false;mx=0;mz=0;
+knob.style.left='39px';knob.style.top='39px';
+}
+joy.addEventListener('pointerup',stopJoy);
+joy.addEventListener('pointercancel',stopJoy);
+
+// CAMERA LOOK
+const look=document.getElementById('look');
+let lookActive=false,lastX=0,lastY=0;
+look.addEventListener('pointerdown',e=>{
+lookActive=true;
+lastX=e.clientX;lastY=e.clientY;
+look.setPointerCapture(e.pointerId);
+});
+look.addEventListener('pointermove',e=>{
+if(!lookActive)return;
+yaw-=(e.clientX-lastX)*.006;
+pitch-=(e.clientY-lastY)*.005;
+pitch=THREE.MathUtils.clamp(pitch,-.6,1.05);
+lastX=e.clientX;lastY=e.clientY;
+});
+look.addEventListener('pointerup',()=>lookActive=false);
+look.addEventListener('pointercancel',()=>lookActive=false);
+
+// BUTTONS
+document.getElementById('jump').onclick=()=>{
+if(!jumping&&!climbing&&!paused){
+velocityY=12;
+jumping=true;
+}
+};
+document.getElementById('climb').onclick=()=>{
+if(paused)return;
+climbing=!climbing;
+document.getElementById('mode').textContent=climbing?'Climbing':'Exploring';
+};
+document.getElementById('sprint').onpointerdown=()=>sprinting=true;
+document.getElementById('sprint').onpointerup=()=>sprinting=false;
+document.getElementById('sprint').onpointercancel=()=>sprinting=false;
+document.getElementById('reset').onclick=()=>{
+player.position.set(0,heightAt(0,0),0);
+velocityY=0;jumping=false;climbing=false;
+};
+function togglePause(){
+paused=!paused;
+document.getElementById('message').style.display=paused?'block':'none';
+}
+function toggleMap(){
+let m=document.getElementById('map');
+m.style.display=m.style.display==='none'?'block':'none';
+}
+
+// MINIMAP
+const mc=document.getElementById('map').getContext('2d');
+function drawMap(){
+mc.clearRect(0,0,105,105);
+mc.fillStyle='#3b643b';mc.fillRect(0,0,105,105);
+mc.fillStyle='#aaa';
+mc.beginPath();mc.arc(50,50,23,0,Math.PI*2);mc.fill();
+mc.fillStyle='#fff';
+mc.fillRect(50+(player.position.x/4000)*100-2,50+(player.position.z/4000)*100-2,5,5);
+mc.strokeStyle='#fff';mc.strokeRect(0,0,105,105);
+}
+
+// MAIN LOOP
+function animate(){
+requestAnimationFrame(animate);
+let dt=Math.min(clock.getDelta(),.04);
+if(!paused){
+movePlayer(dt);
+updateCamera();
+drawMap();
+}
+renderer.render(scene,camera);
+}
+animate();
+
+// RESIZE
+window.addEventListener('resize',()=>{
+camera.aspect=innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
