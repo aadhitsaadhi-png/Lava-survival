@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Oru Chaya Kada V2</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:#87b9d5;font-family:system-ui,Roboto,Arial,sans-serif;touch-action:none;overscroll-behavior:none}
+canvas{display:block}
+.f{position:fixed}
+#hud{top:calc(env(safe-area-inset-top,0px) + 6px);left:6px;color:#fff;background:#17251dd9;padding:7px 9px;border-radius:12px;font-size:11px;line-height:1.55;z-index:3;pointer-events:none}
+#top{right:6px;top:calc(env(safe-area-inset-top,0px) + 6px);display:flex;gap:5px;z-index:5}
+.b{background:#202e3de6;color:#fff;border:1px solid #fff6;padding:9px;border-radius:10px;font-weight:700;font-size:12px}
+#look{inset:0;z-index:1;touch-action:none}
+#bottom{bottom:calc(env(safe-area-inset-bottom,0px) + 12px);left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-end;z-index:5;pointer-events:none}
+#joy{width:125px;height:125px;border:2px solid #fffb;background:#ffffff38;border-radius:50%;position:relative;pointer-events:auto;touch-action:none}
+#knob{position:absolute;width:48px;height:48px;left:36px;top:36px;border-radius:50%;background:#fffd}
+#acts{display:grid;grid-template-columns:84px 70px;gap:8px;pointer-events:auto}
+.a{height:56px;border:1px solid #fff8;background:#253c50ed;color:#fff;border-radius:14px;font-weight:700;font-size:12px;touch-action:none}
+#it{background:#d69b27;color:#241800;grid-row:span 2;height:120px;font-size:14px}
+#prompt{left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);transform:translateX(-50%);background:#17251de8;color:#fff;padding:9px 14px;border-radius:12px;font-size:13px;display:none;z-index:4;text-align:center;max-width:92%}
+#panel{left:50%;top:50%;transform:translate(-50%,-50%);width:min(350px,92%);max-height:80vh;overflow:auto;background:#fff4dc;color:#342719;border:4px solid #9a6531;border-radius:18px;padding:16px;z-index:10;display:none;touch-action:pan-y}
+#panel h2{margin:0 0 6px;font-size:20px}#panel p{margin:6px 0;font-size:14px;line-height:1.45}
+#panel button{width:100%;padding:11px;margin-top:7px;border:0;border-radius:10px;background:#79502d;color:#fff;font-weight:700;font-size:14px}
+#panel button:disabled{opacity:.4}#panel .x{background:#555}
+#toast{top:calc(env(safe-area-inset-top,0px) + 150px);left:50%;transform:translateX(-50%);background:#17251dee;color:#fff;padding:9px 14px;border-radius:10px;z-index:12;display:none;font-size:14px;text-align:center;max-width:90%}
+</style></head><body>
+<div id="hud" class="f"></div>
+<div id="top" class="f"><button class="b" onclick="zm(-3)">＋</button><button class="b" onclick="zm(3)">－</button><button class="b" onclick="menu()">☰ MENU</button><button class="b" onclick="pauseGame()">Ⅱ</button></div>
+<div id="look" class="f"></div>
+<div id="bottom" class="f"><div id="joy"><div id="knob"></div></div>
+<div id="acts"><button class="a" id="it">INTERACT</button><button class="a" id="jump">JUMP</button><button class="a" id="run">RUN</button></div></div>
+<div id="prompt" class="f"></div><div id="toast" class="f"></div>
+<div id="panel" class="f"><h2 id="pt"></h2><div id="pc"></div><button class="x" id="cl" onclick="closePanel()">CLOSE</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+/* ================= DATA ================= */
+const $=id=>document.getElementById(id),rnd=Math.random,pick=a=>a[Math.floor(rnd()*a.length)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+const KEY="oruChayaKadaV2";
+const ING={milk:["🥛","Milk",6],leaf:["🍃","Tea leaves",8],bean:["🫘","Coffee beans",10],flour:["🌾","Flour & oil",7],banana:["🍌","Bananas",6]};
+const MENU=[
+{id:"chaya",n:"Chaya",e:"🍵",p:15,st:"stove",t:6,r:{milk:2,leaf:1}},
+{id:"kaapi",n:"Kaapi",e:"☕",p:18,st:"stove",t:6,r:{milk:2,bean:1},u:"kaapi"},
+{id:"sulaimani",n:"Sulaimani",e:"🍋",p:24,st:"stove",t:7,r:{leaf:2},u:"sul"},
+{id:"vada",n:"Parippuvada",e:"🧆",p:20,st:"fryer",t:8,r:{flour:2}},
+{id:"pazham",n:"Pazhampori",e:"🍌",p:26,st:"fryer",t:9,r:{flour:1,banana:2},u:"paz"}];
+const UPS=[
+["speed","⚡ Faster stove & fryer",3,l=>120+l*140],["batch","🫖 Bigger batches (+2)",3,l=>150+l*150],["seats","🪑 Queue space (+1)",3,l=>200+l*200],
+["kaapi","☕ Recipe: Kaapi",1,()=>150],["sul","🍋 Recipe: Sulaimani",1,()=>180],["paz","🍌 Recipe: Pazhampori",1,()=>260],
+["fan","🌀 Ceiling fan (comfort)",1,()=>200],["plant","🪴 Flower pots (comfort)",1,()=>120],["paint","🎨 Fresh paint (comfort)",1,()=>220]];
+const ACH=[["first","🥇 Serve your first customer",()=>S.total>=1],["fifty","🍵 Serve 50 customers",()=>S.total>=50],["rich","💰 Hold ₹1000",()=>S.money>=1000],["week","📅 Reach day 7",()=>S.day>=7],["star","⭐ Reputation 4.5+",()=>S.rep>=4.5],["clean","🧹 100% clean after day 3",()=>S.day>3&&S.clean>=100]];
+const NAMES=["Raju","Manu","Anu","Suresh","Ammu","Babu","Appu","Gopi","Kuttan","Lakshmi"];
+const Q=[{n:"Low",pr:1,sh:0,ms:512},{n:"Medium",pr:1.25,sh:1,ms:1024},{n:"High",pr:1.6,sh:1,ms:2048}];
+const TUT=["Welcome! Left joystick (or WASD) moves you. Drag anywhere on the right to look. Pinch, scroll or tap ＋/－ to zoom.","Cross the road to the 🛒 market on the right and buy ingredients first.","At the 🔥 stove and 🍳 kadai press INTERACT to cook a batch. Ready items appear on the counter.","Stand at the counter to SERVE waiting customers before their patience bar empties. Cash goes into the till; walk next to it to collect.","Sweep the shop when it gets dirty, finish daily missions, and open ☰ MENU for upgrades, map and settings."];
+const fresh=()=>({money:150,day:1,rep:3,best:0,total:0,rs:0,rc:0,open:true,clean:100,reg:0,tut:1,ach:{},set:{m:1,s:1,q:1},
+stock:{chaya:3,kaapi:0,sulaimani:0,vada:3,pazham:0},inv:{milk:6,leaf:3,bean:0,flour:6,banana:0},
+up:{speed:0,batch:0,seats:0,kaapi:0,sul:0,paz:0,fan:0,plant:0,paint:0}});
+let S=fresh(),D={min:360,earned:0,spent:0,served:0,missed:0,combo:0,maxc:0,wx:"sun",target:0,over:false,rent:40,bonus:0,net:0,mis:[]};
+let started=false,modal=true,job={stove:null,fryer:null},cust=[],spawnT=99,act=null,toastT,lastH="";
+const qty=()=>4+2*S.up.batch,open_=m=>!m.u||S.up[m.u],comfort=()=>1+.1*(S.up.fan+S.up.plant+S.up.paint);
+const stars=()=>"★".repeat(Math.round(S.rep))+"☆".repeat(5-Math.round(S.rep));
+const avg=()=>S.rc?(S.rs/S.rc).toFixed(1)+"★":"–";
+const clk=()=>{const h=Math.floor(D.min/60)%24,m=Math.floor(D.min%60);return String(h%12||12).padStart(2,"0")+":"+String(m).padStart(2,"0")+(h>=12?" PM":" AM")};
+const WX={sun:"☀️ Sunny",cloud:"☁️ Cloudy",rain:"🌧 Rain"};
+
+/* ================= AUDIO / UI HELPERS ================= */
+let AC;
+function beep(f,d=.12,ty="sine",v=.07){if(!S.set.s&&v>.03)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();const o=AC.createOscillator(),g=AC.createGain();o.type=ty;o.frequency.value=f;g.gain.value=v;g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+const coin=()=>{beep(880,.1);setTimeout(()=>beep(1320,.16),90)};
+setInterval(()=>{if(S.set.m&&AC&&started&&!document.hidden)beep(pick([262,294,330,392,440,523]),.7,"triangle",.025)},700);
+function toast(m){$("toast").textContent=m;$("toast").style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>$("toast").style.display="none",2300)}
+function panel(t,h,noclose){$("pt").textContent=t;$("pc").innerHTML=h;$("cl").style.display=noclose?"none":"block";$("panel").style.display="block";modal=true}
+function closePanel(){$("panel").style.display="none";modal=false;if(D.over)summary()}
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+function save(show){try{localStorage.setItem(KEY,JSON.stringify(S));if(show)toast("Game saved!")}catch(e){if(show)toast("Saving isn’t available in this browser")}}
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&started)save()});
+addEventListener("gesturestart",e=>e.preventDefault());
+
+/* ================= THREE.JS SETUP ================= */
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x91c9e8);scene.fog=new THREE.Fog(0x91c9e8,60,500);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,900);
+const renderer=new THREE.WebGLRenderer({antialias:devicePixelRatio<2,powerPreference:"high-performance"});
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.outputEncoding=THREE.sRGBEncoding;document.body.appendChild(renderer.domElement);
+const hemi=new THREE.HemisphereLight(0xd8efff,0x526348,1.2);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffe3ac,2);sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-50,right:50,top:50,bottom:-50,far:250});scene.add(sun,sun.target);
+const lamp=new THREE.PointLight(0xffc873,1,45);lamp.position.set(0,8,0);scene.add(lamp);
+function applyQ(){const q=Q[S.set.q];renderer.setPixelRatio(Math.min(devicePixelRatio,q.pr));renderer.setSize(innerWidth,innerHeight);sun.castShadow=!!q.sh;sun.shadow.mapSize.set(q.ms,q.ms);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
+
+/* ================= WORLD (static objects live in W and are frozen) ================= */
+const M={},mat=c=>M[c]||(M[c]=new THREE.MeshStandardMaterial({color:c,roughness:1})),W=new THREE.Group(),cols=[],HS=[];scene.add(W);
+function tex(a,b,rx,ry,ln){const c=document.createElement("canvas");c.width=c.height=64;const x=c.getContext("2d");x.fillStyle=a;x.fillRect(0,0,64,64);x.fillStyle=b;for(let i=0;i<260;i++)x.fillRect(rnd()*64,rnd()*64,2,2);
+if(ln){x.strokeStyle=b;for(let i=0;i<64;i+=8){x.beginPath();x.moveTo(0,i);x.lineTo(64,i);x.stroke()}}const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);return t}
+const tm=t=>new THREE.MeshStandardMaterial({map:t,roughness:1});
+function box(p,x,y,z,w,h,d,m){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o}
+function cyl(p,x,y,z,r1,r2,h,m){const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,10),m);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o}
+const wood=mat(0x87552e),roofM=tm(tex("#9c3f2e","#6e2a1e",5,3,1)),cream=mat(0xf1ecdc);
+box(W,0,-1,0,900,2,900,tm(tex("#548b48","#3f7a3a",150,150)));
+box(W,0,.05,26,900,.1,14,tm(tex("#45494b","#5a5e60",150,2)));
+box(W,0,.08,16,900,.2,4,mat(0xb8aa8a));box(W,0,.06,11,32,.12,6,mat(0xcdbd9b));
+for(let i=-420;i<430;i+=30)box(W,i,.12,26,12,.02,.3,mat(0xe4dbb2));
+const flat=(w,d,x,z,c)=>{const o=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshStandardMaterial({color:c,roughness:.3}));o.rotation.x=-Math.PI/2;o.position.set(x,.04,z);o.receiveShadow=true;W.add(o)};
+flat(150,80,-120,-90,0x7fbf4c);flat(120,70,120,-90,0x6fb043);flat(500,40,0,-150,0x3d89a8);
+
+// mountains ring (outside the walkable area)
+const mtM=[mat(0x5f7d6a),mat(0x6e8a78),mat(0x53705f)];
+for(let i=0;i<20;i++){const a=i/20*6.283,r=70+rnd()*40,h=70+rnd()*80,m=new THREE.Mesh(new THREE.ConeGeometry(r,h,6),pick(mtM));m.position.set(Math.cos(a)*330,h/2-2,Math.sin(a)*300-30);m.rotation.y=rnd()*3;W.add(m);
+if(h>110){const s=new THREE.Mesh(new THREE.ConeGeometry(r*.28,h*.25,6),cream);s.position.set(m.position.x,h-h*.125-2,m.position.z);W.add(s)}}
+
+// coconut palms
+const frG=new THREE.BoxGeometry(1.4,.12,6.5),trunkM=mat(0x7a5a3a),frondM=mat(0x2f8a3e);
+function palm(x,z){const g=new THREE.Group(),h=11+rnd()*5;cyl(g,0,h/2,0,.4,.7,h,trunkM);
+for(let i=0;i<5;i++){const p=new THREE.Group();p.position.y=h;p.rotation.y=i*1.257;const f=new THREE.Mesh(frG,frondM);f.position.set(0,0,3);f.rotation.x=.45;f.castShadow=true;p.add(f);g.add(p)}
+g.rotation.z=(rnd()-.5)*.2;g.position.set(x,0,z);W.add(g);cols.push([x-.9,x+.9,z-.9,z+.9])}
+for(let i=0,n=0;i<500&&n<30;i++){const x=rnd()*380-190,z=rnd()*250-120;if((Math.abs(x)<32&&z>-16&&z<22)||Math.abs(z-26)<12||Math.hypot(x-50,z-8)<14)continue;palm(x,z);n++}
+
+// Kerala houses
+function house(x,z,c){const g=new THREE.Group();box(g,0,4,0,16,8,13,mat(c));
+const r=new THREE.Mesh(new THREE.ConeGeometry(12.5,6,4),roofM);r.rotation.y=Math.PI/4;r.position.y=11;r.scale.set(1,1,.85);r.castShadow=true;g.add(r);
+box(g,0,2.5,6.6,3,5,.3,wood);box(g,-5,5.5,6.6,2.5,2,.2,mat(0x8dd5e9));box(g,5,5.5,6.6,2.5,2,.2,mat(0x8dd5e9));
+g.position.set(x,0,z);W.add(g);cols.push([x-8.5,x+8.5,z-7,z+7]);HS.push([x,z])}
+[[-60,-40,0xf2d4a0],[-100,-10,0xe4b4a0],[55,-45,0xc6d9ad],[100,-10,0xe7e1d0],[-60,70,0xf2d4a0],[80,75,0xe4b4a0],[-120,70,0xc6d9ad],[30,-85,0xe7e1d0]].forEach(h=>house(...h));
+
+// bus stop + market stall
+box(W,-60,4.6,38,12,.4,5,wood);[-65,-55].forEach(x=>box(W,x,2.3,38,.4,4.6,.4,wood));box(W,-60,1,39.8,10,.5,1.2,wood);cols.push([-66,-54,36,40.5]);
+box(W,50,1.6,6,10,3.2,2,wood);box(W,50,6.8,5,12,.5,6,roofM);[-5,5].forEach(d=>box(W,50+d,3.4,7.5,.4,6.8,.4,wood));
+["milk","leaf","flour"].forEach((k,i)=>{box(W,46+i*4,3.6,6,1.6,1,1.2,mat([0xf5f5f5,0x3b8a3b,0xe8d9a8][i]))});cols.push([44,56,4.8,7.5]);
+
+// ---- the tea shop (walls are one-sided so the camera can see in from outside) ----
+const shop=new THREE.Group();W.add(shop);
+box(shop,0,.2,0,25,.4,17,mat(0xc5a77a));
+const wallM=new THREE.MeshStandardMaterial({color:0xd9bc8e,roughness:1});
+function wall(w,h,x,y,z,ry){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),wallM);m.position.set(x,y,z);m.rotation.y=ry;m.receiveShadow=true;shop.add(m)}
+wall(25,10,0,5,-8,0);wall(16,10,-12.5,5,0,Math.PI/2);wall(16,10,12.5,5,0,-Math.PI/2);
+box(shop,0,11.5,-5,27,.5,11,roofM).rotation.x=-.42;box(shop,0,11.5,5,27,.5,11,roofM).rotation.x=.42;
+[-12,12].forEach(x=>box(shop,x,4.6,9.5,.5,9.2,.5,wood));
+box(shop,0,1.6,4,15,3.2,1.6,wood);box(shop,0,3.3,4,16,.3,2,mat(0xdeb77f));
+cols.push([-8,8,3.1,5],[-12.9,-12.1,-8.5,8],[12.1,12.9,-8.5,8],[-13,13,-8.6,-7.4],[-10.5,-5.5,-6.6,-3.4],[5.5,10.5,-6.6,-3.4]);
+const dark=mat(0x383b3c),fireM=new THREE.MeshBasicMaterial({color:0xff7a1a});
+box(shop,-8,1.2,-5,5,2.4,3,dark);cyl(shop,-8,3.1,-5,1.1,1.3,1.6,mat(0xb7b9b8));
+box(shop,8,1.2,-5,5,2.4,3,dark);cyl(shop,8,2.8,-5,1.7,1.1,.9,mat(0x2a2a2a));
+const fire={stove:cyl(shop,-8,2.5,-5,1.5,1.5,.1,fireM),fryer:cyl(shop,8,2.5,-5,1.9,1.9,.1,fireM)};fire.stove.visible=fire.fryer.visible=false;
+box(shop,0,3.5,-7.6,7,4,.3,mat(0x2c3b33));box(shop,0,3.5,-7.7,7.6,4.6,.2,wood);
+[-9,-4.5].forEach(x=>{box(shop,x,5.2,-7.5,6,.3,1,wood);for(let i=0;i<5;i++)cyl(shop,x-2+i*1,6,-7.5,.3,.3,1.2,mat([0xc0392b,0xe0b82d,0x2e8b57,0xf1ecdc,0x7748bd][i]))});
+box(shop,7.2,3.8,4,1.6,.8,1.2,mat(0x2c3b33));box(shop,7.2,4.3,3.7,1.2,.5,.1,mat(0x8dd5e9)); // cash register
+const disp=MENU.map((m,k)=>[...Array(6)].map((_,j)=>{const s=m.st==="stove",o=new THREE.Mesh(s?new THREE.CylinderGeometry(.22,.18,.55,8):new THREE.SphereGeometry(.3,8,6),mat([0xe0a85c,0x6b3e1f,0xd9c05a,0xb9772c,0xe0a028][k]));
+if(!s)o.scale.y=.6;o.position.set(-9+k*3.2+j*.5,3.75,4);shop.add(o);return o}));
+const litter=[[-6,7],[-2,6],[3,7.5],[7,6.5],[-9,2],[10,1]].map(([x,z])=>{const o=box(shop,x,.5,z,.6,.3,.5,mat(0x8a7a5a));o.rotation.y=rnd()*3;return o});
+const plants=[-11,11].map(x=>{const g=new THREE.Group();cyl(g,0,.8,0,.7,.5,1.2,mat(0xb35c34));const l=new THREE.Mesh(new THREE.SphereGeometry(.9,8,6),mat(0x2f8a3e));l.position.y=2;g.add(l);g.position.set(x,0,6.5);shop.add(g);return g});
+// sign
+const sc=document.createElement("canvas");sc.width=512;sc.height=128;const cx=sc.getContext("2d");cx.fillStyle="#633a20";cx.fillRect(0,0,512,128);cx.fillStyle="#fff0b0";cx.textAlign="center";
+cx.font="bold 54px Arial,sans-serif";cx.fillText("ORU CHAYA KADA",256,66);cx.font="bold 34px 'Noto Sans Malayalam','Nirmala UI',sans-serif";cx.fillText("ഒരു ചായക്കട",256,110);
+const signM=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sc)}),s1=new THREE.Mesh(new THREE.PlaneGeometry(14,3.5),signM);s1.position.set(0,7.3,9.6);shop.add(s1);
+const s2=s1.clone();s2.rotation.y=Math.PI;s2.position.z=9.5;shop.add(s2);
+for(let i=0;i<9;i++){const b=new THREE.Mesh(new THREE.SphereGeometry(.22,8,6),new THREE.MeshBasicMaterial({color:0xffd36b}));b.position.set(-12+i*3,9,9.6);shop.add(b)}
+// broom spot
+box(shop,10.5,1.3,6.5,.2,2.6,.2,wood);box(shop,10.5,.3,6.5,1,.6,.3,mat(0xc9a24a));
+// outside tables
+[-21,21].forEach(x=>{box(W,x,2,13,5,.4,4,wood);box(W,x,1,13,.5,2,.5,wood);[-3.4,3.4].forEach(d=>cyl(W,x+d,.8,13,.7,.7,1.6,mat(0x8e542c)));cols.push([x-2.6,x+2.6,11,15])});
+W.traverse(o=>{o.updateMatrix();o.matrixAutoUpdate=false});W.updateMatrixWorld(true);
+
+// ---- dynamic objects ----
+const fanG=new THREE.Group();for(let i=0;i<3;i++){const b=box(fanG,0,0,0,6,.1,.6,wood);b.rotation.y=i*2.094}fanG.position.set(0,9.2,0);scene.add(fanG);
+const auto=new THREE.Group();box(auto,0,1.6,0,3,2,4.6,mat(0xf2c21b));box(auto,0,3,-.3,3.2,.3,4.8,mat(0x222222));
+[[-1.5,1.6],[1.5,1.6],[0,-1.7]].forEach(([x,z])=>{const w=cyl(auto,x,.6,z,.6,.6,.4,mat(0x111111));w.rotation.z=Math.PI/2});auto.position.set(-160,0,29);auto.rotation.y=Math.PI/2;scene.add(auto);
+const bus=new THREE.Group();box(bus,0,2.2,0,3.4,3.2,9,mat(0xc0392b));box(bus,0,2.9,0,3.5,1,8,mat(0x8dd5e9));[[-1.7,3],[1.7,3],[-1.7,-3],[1.7,-3]].forEach(([x,z])=>{const w=cyl(bus,x,.7,z,.7,.7,.4,mat(0x111111));w.rotation.z=Math.PI/2});
+bus.position.set(170,0,22);bus.rotation.y=-Math.PI/2;scene.add(bus);
+const cloudM=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.85,fog:false}),cloudG=new THREE.Group(),sph=new THREE.SphereGeometry(1,8,6);
+for(let i=0;i<9;i++){const c=new THREE.Group();for(let j=0;j<3;j++){const s=new THREE.Mesh(sph,cloudM);s.scale.set(18+rnd()*10,6,12);s.position.x=j*14-14;c.add(s)}c.position.set(rnd()*500-250,75+rnd()*20,rnd()*400-250);cloudG.add(c)}scene.add(cloudG);
+const RN=600,rg=new THREE.BufferGeometry(),rp=new Float32Array(RN*3);for(let i=0;i<RN;i++){rp[i*3]=rnd()*80-40;rp[i*3+1]=rnd()*40;rp[i*3+2]=rnd()*80-40}
+rg.setAttribute("position",new THREE.BufferAttribute(rp,3));const rain=new THREE.Points(rg,new THREE.PointsMaterial({color:0xbcd8f0,size:.35,transparent:true,opacity:.7}));rain.frustumCulled=false;scene.add(rain);
+
+// player
+const player=new THREE.Group();scene.add(player);const blue=mat(0x2479dc),skinM=mat(0xe8ad83);
+box(player,0,2.4,0,1.5,2,.85,blue);box(player,.5,2.8,.5,.4,1.6,.1,mat(0xc33b3b));
+const head=new THREE.Mesh(new THREE.SphereGeometry(.58,16,12),skinM);head.position.y=4;head.castShadow=true;player.add(head);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(.6,12,8,0,Math.PI*2,0,Math.PI/2),mat(0x26201b));hair.position.y=4.25;player.add(hair);
+const legs=[],arms=[];for(let i=0;i<2;i++){const x=i?.4:-.4;legs.push(box(player,x,.85,0,.55,1.5,.6,cream));box(player,x,.15,.12,.6,.25,.9,mat(0x252525));arms.push(box(player,i?.95:-.95,2.5,0,.4,1.5,.45,blue))}
+player.position.set(0,0,-1);
+
+/* ================= PEOPLE ================= */
+const gB=new THREE.BoxGeometry(1.3,1.8,.8),gH=new THREE.SphereGeometry(.52,10,8),gL=new THREE.BoxGeometry(.45,1.2,.5);
+function mk(){const g=new THREE.Group(),m=(geo,mt,x,y)=>{const o=new THREE.Mesh(geo,mt);o.position.set(x,y,0);o.castShadow=true;g.add(o);return o};
+m(gB,mat(pick([0xc13d3d,0x2eaa77,0xe0b82d,0x7748bd,0x3298b5])),0,2);m(gH,mat(pick([0xe8ad83,0xc98b61,0x9b6a46])),0,3.4);
+const lm=rnd()<.5?cream:mat(0x26364d);g.legs=[m(gL,lm,-.35,.65),m(gL,lm,.35,.65)];return g}
+function go(g,tx,tz,sp,dt){const dx=tx-g.position.x,dz=tz-g.position.z,d=Math.hypot(dx,dz);if(d<.6){g.legs.forEach(l=>l.rotation.x=0);return true}
+g.position.x+=dx/d*sp*dt;g.position.z+=dz/d*sp*dt;g.rotation.y=Math.atan2(dx,dz);g.walk=(g.walk||0)+dt*sp*1.5;g.legs[0].rotation.x=Math.sin(g.walk)*.6;g.legs[1].rotation.x=-Math.sin(g.walk)*.6;return false}
+const npcs=[...Array(6)].map(()=>{const g=mk();g.position.set(rnd()*160-80,0,15+rnd()*2);g.tx=g.position.x;g.tz=g.position.z;g.w=0;scene.add(g);return g});
+function npcUpd(dt){for(const g of npcs){if(g.w>0){g.w-=dt;continue}if(go(g,g.tx,g.tz,3,dt)){g.w=2+rnd()*4;g.tx=cl(g.position.x+rnd()*80-40,-110,110);g.tz=15+rnd()*2}}}
+function bar(c,w,y){const s=new THREE.Sprite(new THREE.SpriteMaterial({color:c,depthTest:false}));s.scale.set(w,.35,1);s.position.y=y;s.renderOrder=6;return s}
+function bubble(order){const c=document.createElement("canvas");c.width=160;c.height=80;const x=c.getContext("2d");x.fillStyle="#fffbe8";x.strokeStyle="#6b4a2a";x.lineWidth=5;x.fillRect(4,4,152,64);x.strokeRect(4,4,152,64);
+x.font="38px sans-serif";x.textAlign="center";x.fillText(order.map(m=>m.e).join(""),80,52);
+const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(4,2,1);s.position.y=5.8;s.renderOrder=5;return s}
+const jobBar={};["stove","fryer"].forEach(k=>{const g=new THREE.Group(),f=bar(0x4cd16a,3,0);f.renderOrder=7;g.add(bar(0x2c2c2c,3.2,0),f);g.position.set(k==="stove"?-8:8,5.8,-5);g.visible=false;g.f=f;scene.add(g);jobBar[k]=g});
+function rmC(c){scene.remove(c.g);[c.bb,c.bg,c.pb].forEach(s=>{if(s.material.map)s.material.map.dispose();s.material.dispose()})}
+
+/* ================= CUSTOMERS ================= */
+function spawn(){const n=4+S.up.seats,free=[...Array(n).keys()].filter(i=>!cust.some(c=>c.slot===i&&c.state!=="out"));if(!free.length)return;
+const items=MENU.filter(open_),w=m=>(m.id==="chaya"||m.id==="vada"?1.6:1)*(D.wx==="rain"&&m.st==="stove"?1.5:1);
+const one=()=>{let t=items.reduce((a,m)=>a+w(m),0)*rnd();for(const m of items){t-=w(m);if(t<=0)return m}return items[0]};
+const order=[one()];if(S.day>1&&rnd()<.3)order.push(one());
+const slot=pick(free),sx=(slot-(n-1)/2)*3.4,g=mk(),bb=bubble(order),bg=bar(0x2c2c2c,3.2,4.6),pb=bar(0x4cd16a,3,4.6);pb.renderOrder=7;g.add(bb,bg,pb);
+g.position.set(rnd()<.5?-70:70,0,16);scene.add(g);const mx=22+Math.max(0,8-S.day)*2;cust.push({g,slot,sx,order,name:pick(NAMES),pat:mx,max:mx,state:"in",bb,bg,pb})}
+function leave(c,angry){c.state="out";c.ex=c.sx<0?-75:75;c.bb.visible=c.bg.visible=c.pb.visible=false;
+if(angry){S.rep=Math.max(0,S.rep-.25);S.rs+=1;S.rc++;D.missed++;D.combo=0;toast(c.name+" left angry 😠");beep(180,.25,"sawtooth",.05)}}
+function canMake(c){const n={};c.order.forEach(m=>n[m.id]=(n[m.id]||0)+1);return Object.keys(n).every(k=>S.stock[k]>=n[k])}
+function serve(){const w=cust.filter(c=>c.state==="wait").sort((a,b)=>a.pat-b.pat);if(!w.length)return;
+const c=w.find(canMake);if(!c){toast("Out of stock! Cook "+w[0].order.map(m=>m.e).join(" ")+" for "+w[0].name);return}
+c.order.forEach(m=>S.stock[m.id]--);const price=c.order.reduce((a,m)=>a+m.p,0),f=c.pat/c.max;D.combo++;D.maxc=Math.max(D.maxc,D.combo);
+const pay=Math.round((price+Math.round(price*.4*f))*(1+Math.min(D.combo,10)*.05)),r=cl(Math.round(1+4*f+(S.clean>70?.5:-.5)),1,5);
+S.reg+=pay;D.earned+=pay;D.served++;S.total++;S.rs+=r;S.rc++;S.rep=cl(S.rep+(r>=4?.1:r>=3?.03:-.05),0,5);S.clean=Math.max(0,S.clean-3);
+toast(c.name+" gave "+r+"★ · +₹"+pay+" in till"+(D.combo>1?" · 🔥x"+D.combo:""));beep(700,.08);leave(c,false);chk()}
+function custs(dt){if(S.open){spawnT+=dt;if(spawnT>=12/(.6+S.rep*.22)/(D.wx==="rain"?1.3:1)){spawnT=0;spawn()}}
+const dr=(S.clean<50?1.3:1)/comfort();
+for(let i=cust.length-1;i>=0;i--){const c=cust[i];
+if(c.state==="in"){if(go(c.g,c.sx,9.5,6,dt)){c.state="wait";c.g.rotation.y=Math.PI}}
+else if(c.state==="wait"){c.pat-=dt*dr;const p=Math.max(0,c.pat/c.max);c.pb.scale.x=3*p;c.pb.material.color.setHSL(p*.33,.8,.5);if(c.pat<=0)leave(c,true)}
+else if(go(c.g,c.ex,16,7,dt)){rmC(c);cust.splice(i,1)}}}
+function regUpd(){if(S.reg>0&&Math.hypot(player.position.x-7.2,player.position.z-2)<3.5){S.money+=S.reg;toast("🧾 Collected ₹"+S.reg);S.reg=0;coin()}}
+
+/* ================= BUSINESS SYSTEMS ================= */
+const canCook=m=>Object.keys(m.r).every(k=>S.inv[k]>=m.r[k]);
+function cook(id){const m=MENU.find(x=>x.id===id);if(job[m.st])return toast("Still cooking…");if(!canCook(m))return toast("Missing ingredients! Visit the market 🛒");
+for(const k in m.r)S.inv[k]-=m.r[k];const t=m.t*Math.pow(.8,S.up.speed);job[m.st]={m,left:t,total:t};beep(300);closePanel();toast(m.e+" "+m.n+" started")}
+function jobs(dt){for(const k in job){const j=job[k];fire[k].visible=jobBar[k].visible=!!j;if(!j)continue;j.left-=dt;jobBar[k].f.scale.x=Math.max(.01,3*Math.min(1,1-j.left/j.total));
+if(j.left<=0){S.stock[j.m.id]+=qty();toast(j.m.e+" "+j.m.n+" ready! ×"+qty());beep(990,.2,"triangle");job[k]=null;fire[k].visible=jobBar[k].visible=false}}}
+function mkMis(){const d=S.day,r=40+10*d,c=3+Math.floor(d/2);return[["Serve "+(6+2*d)+" customers","serve",6+2*d],["Earn ₹"+(90+40*d)+" in sales","earn",90+40*d],["Reach a x"+c+" combo","combo",c]].map(a=>({l:a[0],k:a[1],n:a[2],r,d:0}))}
+const mv=k=>k==="serve"?D.served:k==="earn"?D.earned:D.maxc;
+function chk(){D.mis.forEach(m=>{if(!m.d&&mv(m.k)>=m.n){m.d=1;S.money+=m.r;toast("✅ Mission done! +₹"+m.r);coin()}});
+ACH.forEach(a=>{if(!S.ach[a[0]]&&a[2]()){S.ach[a[0]]=1;S.money+=50;toast("🏆 "+a[1]+" · +₹50");coin()}})}
+function applyDec(){fanG.visible=!!S.up.fan;plants.forEach(p=>p.visible=!!S.up.plant);wallM.color.set(S.up.paint?0xf4e3a3:0xd9bc8e)}
+function wxApply(){rain.visible=D.wx==="rain";cloudG.visible=D.wx!=="sun";cloudM.color.set(D.wx==="rain"?0x7d8794:0xffffff)}
+function resetDay(){cust.forEach(rmC);cust=[];job={stove:null,fryer:null};
+D={min:360,earned:0,spent:0,served:0,missed:0,combo:0,maxc:0,wx:S.day<2?"sun":pick(["sun","sun","cloud","rain"]),target:150+60*S.day,over:false,rent:40,bonus:0,net:0,mis:mkMis()};spawnT=99;wxApply()}
+function endDay(){D.over=true;cust.forEach(c=>c.state!=="out"&&leave(c,false));S.money+=S.reg;S.reg=0;const rent=Math.min(S.money,D.rent);S.money-=rent;D.rent=rent;
+D.bonus=D.earned>=D.target?50:0;S.money+=D.bonus;D.net=D.earned-D.spent-rent+D.bonus;S.best=Math.max(S.best,D.earned);chk();save();summary()}
+function nextDay(){S.day++;S.clean=Math.min(100,S.clean+15);resetDay();chk();save();$("panel").style.display="none";modal=false;toast("Day "+S.day+" · "+WX[D.wx])}
+
+/* ================= PANELS ================= */
+function summary(){panel("🌙 Day "+S.day+" complete",`<p>Sales ₹${D.earned} / target ₹${D.target} ${D.bonus?"✅ +₹50":"❌"}<br>Ingredients −₹${D.spent} · Rent −₹${D.rent}<br><b>Net ₹${D.net}</b></p><p>Served ${D.served} · Missed ${D.missed}<br>Money ₹${S.money} · Rating ${avg()}<br>Reputation ${stars()}</p><button onclick="nextDay()">START DAY ${S.day+1}</button><button onclick="manage()">MANAGE SHOP</button>`,1)}
+function menu(){if(!started)return;panel("☰ Menu",'<button onclick="invP()">🎒 Inventory</button><button onclick="manage()">🏪 Manage shop</button><button onclick="mis()">📋 Missions & awards</button><button onclick="mapP()">🗺 Map</button><button onclick="settings()">⚙ Settings</button><button onclick="tut(0)">❓ How to play</button><button onclick="save(1)">💾 Save game</button>')}
+function pauseGame(){if(!started)return;if(modal&&$("pt").textContent==="Paused"){closePanel();return}if(!modal)panel("Paused","<p>Take a chaya break.</p><button onclick=\"closePanel()\">RESUME</button><button onclick=\"menu()\">MENU</button>")}
+function invP(){panel("🎒 Inventory","<p><b>Ingredients</b><br>"+Object.keys(ING).map(k=>ING[k][0]+" "+ING[k][1]+": "+S.inv[k]).join("<br>")+"</p><p><b>Ready to sell</b><br>"+MENU.filter(open_).map(m=>m.e+" "+m.n+": "+S.stock[m.id]).join("<br>")+"</p>")}
+function manage(){panel("🏪 Shop management",`<p>${S.open?"🟢 Shop is OPEN":"🔴 Shop is CLOSED"}</p><button onclick="togOpen()">${S.open?"CLOSE SHOP":"OPEN SHOP"}</button><p>Money ₹${S.money} · Till ₹${S.reg}<br>Reputation ${stars()} · Rating ${avg()}<br>Cleanliness ${Math.round(S.clean)}% · Daily rent ₹40</p>`+
+UPS.map(([k,n,mx,c])=>{const l=S.up[k],ok=l>=mx,cost=c(l);return `<button ${ok||S.money<cost?"disabled":""} onclick="buy('${k}')">${n}${mx>1?" ("+l+"/"+mx+")":""} · ${ok?(mx>1?"MAX":"OWNED"):"₹"+cost}</button>`}).join(""))}
+function togOpen(){S.open=!S.open;toast(S.open?"Shop is OPEN":"Shop is CLOSED");manage()}
+function buy(k){const u=UPS.find(x=>x[0]===k),l=S.up[k],c=u[3](l);if(l>=u[2]||S.money<c)return;S.money-=c;S.up[k]++;applyDec();coin();manage();save();chk()}
+function stPanel(st){panel(st==="stove"?"🔥 Chaya stove":"🍳 Frying kadai",`<p>Each batch makes ${qty()}.</p>`+MENU.filter(m=>m.st===st&&open_(m)).map(m=>`<button ${canCook(m)?"":"disabled"} onclick="cook('${m.id}')">${m.e} ${m.n} · needs ${Object.keys(m.r).map(k=>m.r[k]+ING[k][0]).join(" ")} · sells ₹${m.p}</button>`).join("")+"<p style='font-size:12px'>"+Object.keys(ING).map(k=>ING[k][0]+S.inv[k]).join(" ")+"</p>")}
+function market(){panel("🛒 Village market",`<p>Money ₹${S.money}. Packs of 5.</p>`+Object.keys(ING).map(k=>`<button ${S.money<ING[k][2]*5?"disabled":""} onclick="buyI('${k}')">${ING[k][0]} ${ING[k][1]} ×5 · ₹${ING[k][2]*5} (have ${S.inv[k]})</button>`).join(""))}
+function buyI(k){const c=ING[k][2]*5;if(S.money<c)return;S.money-=c;D.spent+=c;S.inv[k]+=5;beep(500);market()}
+function mis(){panel("📋 Missions & awards","<p><b>Today</b></p>"+D.mis.map(m=>`<p>${m.d?"✅":"⬜"} ${m.l} (${Math.min(mv(m.k),m.n)}/${m.n}) · ₹${m.r}</p>`).join("")+"<p><b>Achievements</b></p>"+ACH.map(a=>`<p>${S.ach[a[0]]?"🏆":"🔒"} ${a[1]}</p>`).join(""))}
+function mapP(){panel("🗺 Village map",'<canvas id="mc" width="300" height="210" style="width:100%;border-radius:8px"></canvas><p>🔴 You · 🍵 Kada · 🛒 Market · 🏠 Houses. Mountains ring the village.</p>');
+const x=$("mc").getContext("2d"),X=v=>(v+200)*.75,Z=v=>(v+130)*.75,t=(s,a,b)=>{x.font="16px sans-serif";x.fillText(s,X(a)-8,Z(b)+6)};
+x.fillStyle="#6fa35a";x.fillRect(0,0,300,210);x.fillStyle="#555";x.fillRect(0,Z(19),300,Z(33)-Z(19));HS.forEach(h=>t("🏠",h[0],h[1]));t("🍵",0,0);t("🛒",50,6);
+x.fillStyle="#e22";x.beginPath();x.arc(X(player.position.x),Z(player.position.z),5,0,7);x.fill()}
+function settings(){panel("⚙ Settings",`<button onclick="tog('m')">🎵 Music: ${S.set.m?"ON":"OFF"}</button><button onclick="tog('s')">🔊 Sound effects: ${S.set.s?"ON":"OFF"}</button><button onclick="qual()">🖼 Graphics: ${Q[S.set.q].n}</button>`)}
+function tog(k){S.set[k]=S.set[k]?0:1;save();settings()}
+function qual(){S.set.q=(S.set.q+1)%3;applyQ();save();settings()}
+function tut(i){if(i>=TUT.length){S.tut=0;save();closePanel();return}panel("How to play ("+(i+1)+"/"+TUT.length+")","<p>"+TUT[i]+"</p><button onclick=\"tut("+(i+1)+")\">"+(i<TUT.length-1?"NEXT":"START PLAYING")+"</button>",1)}
+function start(c){S=fresh();const s=c&&load();if(s){const f=fresh();["set","stock","inv","up","ach"].forEach(k=>S[k]=Object.assign(f[k],s[k]));["money","day","rep","best","total","rs","rc","open","clean","reg","tut"].forEach(k=>{if(s[k]!==undefined)S[k]=s[k]})}
+applyQ();applyDec();resetDay();started=true;beep(520);if(S.tut)tut(0);else closePanel()}
+function title(){const h=load();panel("☕ ORU CHAYA KADA","<p>Run your own village tea shop in Kerala: buy ingredients, brew chaya, fry vada and keep every customer happy.</p>"+(h?`<button onclick="start(1)">CONTINUE · Day ${h.day} · ₹${h.money}</button>`:"")+'<button onclick="start(0)">NEW GAME</button>',1)}
+
+/* ================= INTERACTION ================= */
+const ST=[{x:-8,z:-5,r:5,t:"COOK CHAYA / KAAPI / SULAIMANI",f:()=>stPanel("stove")},{x:8,z:-5,r:5,t:"FRY VADA / PAZHAMPORI",f:()=>stPanel("fryer")},{x:0,z:-6,r:4,t:"OPEN LEDGER (MANAGE SHOP)",f:manage},
+{x:50,z:10,r:6,t:"OPEN MARKET (BUY INGREDIENTS)",f:market},{x:10.5,z:6.5,r:4,t:"SWEEP THE SHOP",f:()=>{S.clean=100;toast("Shop is spotless! 🧹");beep(400)}}];
+function updPrompt(){const el=$("prompt");if(modal||D.over||!started){el.style.display="none";act=null;return}
+const p=player.position;let best=null,bd=1e9;for(const s of ST){const d=Math.hypot(p.x-s.x,p.z-s.z);if(d<s.r&&d<bd){bd=d;best=s}}
+if(!best&&Math.abs(p.x)<9&&p.z>-1.5&&p.z<9){const w=cust.filter(c=>c.state==="wait").length;if(w)best={t:"SERVE CUSTOMER ("+w+" waiting)",f:serve}}
+act=best;el.style.display=best?"block":"none";if(best)el.textContent=best.t}
+function interact(){if(!modal&&act)act.f()}
+$("it").onclick=interact;
+
+/* ================= CONTROLS ================= */
+let jx=0,jz=0,yaw=Math.PI,pitch=.25,zoom=11,vy=0,jumping=false,running=false,walkT=0,joyActive=false;const K={};
+const zm=d=>zoom=cl(zoom+d,5,26);
+function jump(){if(!jumping&&!modal){vy=11;jumping=true}}
+$("jump").onclick=jump;
+$("run").onpointerdown=e=>{running=true;try{e.target.setPointerCapture(e.pointerId)}catch(x){}};$("run").onpointerup=$("run").onpointercancel=()=>running=false;
+addEventListener("keydown",e=>{const k=e.key.toLowerCase();K[k]=1;if(k==="e"||k==="enter")interact();if(k===" "){jump();e.preventDefault()}});
+addEventListener("keyup",e=>K[e.key.toLowerCase()]=0);
+addEventListener("wheel",e=>zm(e.deltaY*.01),{passive:true});
+const joy=$("joy"),knob=$("knob");
+function joystick(e){const r=joy.getBoundingClientRect();let x=e.clientX-r.left-62.5,y=e.clientY-r.top-62.5,l=Math.hypot(x,y);if(l>45){x=x/l*45;y=y/l*45}
+knob.style.left=(62.5+x-24)+"px";knob.style.top=(62.5+y-24)+"px";jx=x/45;jz=y/45}
+joy.addEventListener("pointerdown",e=>{joyActive=true;joy.setPointerCapture(e.pointerId);joystick(e)});
+joy.addEventListener("pointermove",e=>{if(joyActive)joystick(e)});
+function stopJoy(){joyActive=false;jx=jz=0;knob.style.left=knob.style.top="36px"}
+joy.addEventListener("pointerup",stopJoy);joy.addEventListener("pointercancel",stopJoy);
+const look=$("look"),P=new Map();let ld=0;
+const pd=()=>{const a=[...P.values()];return Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1])};
+look.addEventListener("pointerdown",e=>{P.set(e.pointerId,[e.clientX,e.clientY]);look.setPointerCapture(e.pointerId);if(P.size===2)ld=pd()});
+look.addEventListener("pointermove",e=>{const p=P.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];p[0]=e.clientX;p[1]=e.clientY;
+if(P.size===2){const d=pd();zm(-(d-ld)*.04);ld=d}else{yaw-=dx*.006;pitch=cl(pitch-dy*.004,-.05,.8)}});
+const lu=e=>P.delete(e.pointerId);look.addEventListener("pointerup",lu);look.addEventListener("pointercancel",lu);
+
+function col1(p,b){const cx=cl(p.x,b[0],b[1]),cz=cl(p.z,b[2],b[3]),dx=p.x-cx,dz=p.z-cz,d=Math.hypot(dx,dz);if(d<.8){if(d>1e-4){p.x+=dx/d*(.8-d);p.z+=dz/d*(.8-d)}else p.x+=.8}}
+function collide(p){cols.forEach(b=>col1(p,b));const a=auto.position,u=bus.position;col1(p,[a.x-2.6,a.x+2.6,a.z-1.7,a.z+1.7]);col1(p,[u.x-4.8,u.x+4.8,u.z-1.9,u.z+1.9])}
+function move(dt){const ax=joyActive?jx:((K.d||K.arrowright?1:0)-(K.a||K.arrowleft?1:0)),az=joyActive?jz:((K.s||K.arrowdown?1:0)-(K.w||K.arrowup?1:0));
+const f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+const dir=f.multiplyScalar(-az).add(r.multiplyScalar(ax)),moving=dir.length()>.1;if(dir.length()>1)dir.normalize();
+const sp=(running||K.shift)?13:7.5;
+if(moving){player.position.x+=dir.x*sp*dt;player.position.z+=dir.z*sp*dt;player.rotation.y=Math.atan2(dir.x,dir.z);walkT+=dt*sp;
+legs[0].rotation.x=Math.sin(walkT)*.6;legs[1].rotation.x=-Math.sin(walkT)*.6;arms[0].rotation.x=-Math.sin(walkT)*.5;arms[1].rotation.x=Math.sin(walkT)*.5}
+else{legs.forEach(l=>l.rotation.x=0);arms.forEach(a=>a.rotation.x=0)}
+vy-=25*dt;player.position.y+=vy*dt;if(player.position.y<0){player.position.y=0;vy=0;jumping=false}
+collide(player.position);player.position.x=cl(player.position.x,-195,195);player.position.z=cl(player.position.z,-130,140)}
+function cam(snap){const cp=Math.cos(pitch),p=player.position,t=new THREE.Vector3(p.x+Math.sin(yaw)*zoom*cp,Math.max(1.2,p.y+4+zoom*Math.sin(pitch)),p.z+Math.cos(yaw)*zoom*cp);
+snap?camera.position.copy(t):camera.position.lerp(t,.14);camera.lookAt(p.x,p.y+2.5,p.z)}
+
+/* ================= LIGHT, HUD, LOOP ================= */
+const cDay=new THREE.Color(0x91c9e8),cNight=new THREE.Color(0x0e1a33),cCloud=new THREE.Color(0xa9bccb),cRain=new THREE.Color(0x8a97a3),tmp=new THREE.Color();
+function light(){const d=cl(Math.sin((D.min-360)/900*Math.PI)*1.6,0,1),wf=D.wx==="rain"?.35:D.wx==="cloud"?.6:1;
+tmp.copy(cNight).lerp(D.wx==="rain"?cRain:D.wx==="cloud"?cCloud:cDay,d);scene.background.copy(tmp);scene.fog.color.copy(tmp);scene.fog.far=D.wx==="rain"?220:500;
+sun.intensity=d*2*wf;hemi.intensity=.3+d*1.1*(.5+.5*wf);lamp.intensity=.5+(1-d)*1.4+(1-wf)*.5;const p=player.position;sun.position.set(p.x-40,70,p.z+40);sun.target.position.copy(p)}
+function hud(){const j=k=>job[k]?Math.round((1-job[k].left/job[k].total)*100)+"%":"idle";
+const h=`<b>☕ ORU CHAYA KADA</b> · Day ${S.day}<br>🕒 ${clk()} · ${WX[D.wx]} · ${S.open?"🟢 OPEN":"🔴 CLOSED"}<br>💰 ₹${S.money} · 🧾 till ₹${S.reg}<br>📈 today ₹${D.earned}/${D.target}${D.combo>1?" · 🔥x"+D.combo:""}<br>${stars()} ${avg()} · 🧹 ${Math.round(S.clean)}%<br>${MENU.filter(open_).map(m=>m.e+S.stock[m.id]).join(" ")}<br>${Object.keys(ING).map(k=>ING[k][0]+S.inv[k]).join(" ")}<br>🔥 ${j("stove")} · 🍳 ${j("fryer")}`;
+if(h!==lastH){$("hud").innerHTML=h;lastH=h}
+MENU.forEach((m,k)=>disp[k].forEach((o,i)=>o.visible=open_(m)&&i<S.stock[m.id]));litter.forEach((o,i)=>o.visible=S.clean<100-i*15)}
+function veh(dt){auto.position.x=auto.position.x>170?-170:auto.position.x+dt*14;bus.position.x=bus.position.x<-170?170:bus.position.x-dt*11;if(fanG.visible)fanG.rotation.y+=dt*6;cloudG.position.x=(cloudG.position.x+dt*3)%250}
+const clock=new THREE.Clock();cam(1);
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);
+if(started&&!modal&&!D.over){D.min+=dt*3.75;move(dt);jobs(dt);custs(dt);npcUpd(dt);veh(dt);regUpd();
+if(D.wx==="rain"){const p=player.position;rain.position.set(p.x,0,p.z);for(let i=0;i<RN;i++){rp[i*3+1]-=50*dt;if(rp[i*3+1]<0)rp[i*3+1]=40}rg.attributes.position.needsUpdate=true}
+if(D.min>=1260)endDay()}
+cam();updPrompt();light();hud();renderer.render(scene,camera)}
+applyQ();animate();title();
+addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+<!-- ===== ORU CHAYA KADA V3 ADD-ON (gameplay + co-op multiplayer) ===== -->
+<style>
+input{user-select:text;-webkit-user-select:text}
+#hud2{top:calc(env(safe-area-inset-top,0px) + 52px);right:6px;color:#fff;background:#17251dd9;padding:5px 8px;border-radius:10px;font-size:11px;line-height:1.5;z-index:3;pointer-events:none;text-align:right}
+#aat{left:50%;top:34%;transform:translateX(-50%);width:min(300px,82%);background:#17251dee;color:#fff;padding:12px;border-radius:14px;z-index:8;text-align:center;font-size:14px;display:none;touch-action:none}
+#aatb{position:relative;height:26px;margin-top:10px;border-radius:13px;background:linear-gradient(90deg,#8b2e2e 30%,#d69b27 30% 40%,#3fbf5f 40% 60%,#d69b27 60% 70%,#8b2e2e 70%)}
+#aatc{position:absolute;top:-4px;width:6px;height:34px;margin-left:-3px;background:#fff;border-radius:3px;box-shadow:0 0 6px #000}
+</style>
+<div id="hud2" class="f"></div>
+<div id="aat" class="f">🍵 Chaya aatal! Tap when the stream is in the green<div id="aatb"><div id="aatc"></div></div></div>
+<script>
+"use strict";
+/* ---------- shared state ---------- */
+const net={on:false,host:false,guest:false,ready:false,conns:{},pl:{},av:{},tAcc:0,code:"",id:"",name:"",peer:null,conn:null,so:false};
+const TYPES={stu:{e:"🎒",p:.7,t:.5},auto:{e:"🛺",p:.65,t:2.5},eld:{e:"👴",p:1.6,t:1},vip:{e:"🧐",p:1.3,t:3,vip:1}};
+let cid=0,aat=null,stf=null,stT=0,h2c="",lastCol=0;
+UPS.push(["staff","🧑‍🍳 Hire assistant (serves for you, −₹30/day)",1,()=>300]);
+const send=m=>{try{net.conn&&net.conn.open&&net.conn.send(m)}catch(e){}};
+const bcast=m=>{for(const k in net.conns){try{net.conns[k].open&&net.conns[k].send(m)}catch(e){}}};
+const pr=k=>Math.max(1,Math.round(ING[k][2]*(D.pm||1)));
+const again=(f,t)=>setTimeout(()=>{if(modal&&$("pt").textContent===t)f()},300);
+
+/* ---------- wrappers around V2 functions ---------- */
+const _toast=toast;toast=function(m){_toast(m);if(net.host)bcast({t:"m",m})};
+const _save=save;save=function(s){if(net.guest){if(s)toast("Only the host saves the shared game");return}_save(s)};
+const _spawn=spawn;spawn=function(force){const n=cust.length;_spawn();if(cust.length<=n)return;const c=cust[cust.length-1];c.id=++cid;typeCust(c,force)};
+const _rd=resetDay;resetDay=function(){_rd();D.sp=pick(MENU.filter(open_)).id;D.pm=+(.8+rnd()*.7).toFixed(2);
+D.ev=[{m:510+(rnd()*90|0),k:"bus"},{m:700+(rnd()*120|0),k:"vip"}];if(D.wx==="sun"&&rnd()<.4)D.ev.push({m:900+(rnd()*100|0),k:"rain"})};
+const _ed=endDay;endDay=function(){if(net.guest)return;if(S.up.staff)D.rent=70;_ed()};
+const _nd=nextDay;nextDay=function(){net.guest?send({t:"a",a:"next"}):_nd()};
+const _start=start;start=function(c){_start(c);const L=(c&&load())||{};S.xp=S.xp||L.xp||0;S.lv=S.lv||L.lv||1;S.up.staff=S.up.staff||0};
+const _menu=menu;menu=function(){_menu();if(started)$("pc").insertAdjacentHTML("afterbegin",'<button onclick="mpPanel()">🌐 Multiplayer</button>')};
+const _title=title;title=function(){_title();$("pc").insertAdjacentHTML("beforeend",'<button onclick="mpPanel()">🌐 JOIN A FRIEND’S KADA</button>')};
+
+/* ---------- better gameplay ---------- */
+function typeCust(c,force){const k=force||(S.day>1&&rnd()<.45?pick(["stu","auto","eld"]):null),T=k&&TYPES[k];let ch=false;
+if(T){c.name=T.e+" "+c.name;c.max*=T.p;c.pat=c.max;c.tipx=T.t;if(T.vip){c.vip=1;c.mul=2;if(c.order.length<2)c.order.push(pick(MENU.filter(open_)));ch=true}}
+if(!(T&&T.vip)&&D.sp&&rnd()<.4){c.order[0]=MENU.find(m=>m.id===D.sp);ch=true}
+if(ch){c.g.remove(c.bb);c.bb.material.map.dispose();c.bb.material.dispose();c.bb=bubble(c.order);c.g.add(c.bb)}}
+function serveCore(by){const w=cust.filter(c=>c.state==="wait").sort((a,b)=>a.pat-b.pat);if(!w.length)return;
+const c=w.find(canMake);if(!c){if(by!=="staff")toast("Out of stock! Cook "+w[0].order.map(m=>m.e).join(" ")+" for "+w[0].name);return}
+c.order.forEach(m=>S.stock[m.id]--);const st=by==="staff",lv=S.lv||1,f=c.pat/c.max;
+const price=c.order.reduce((a,m)=>a+m.p*(m.id===D.sp?1.3:1),0)*(1+.03*Math.min(lv-1,10));
+if(!st){D.combo++;D.maxc=Math.max(D.maxc,D.combo)}
+const tip=st?0:Math.round(price*.4*f*(c.tipx||1)),pay=Math.round((price+tip)*(st?1:1+Math.min(D.combo,10)*.05)*(c.mul||1));
+let r=cl(Math.round(1+4*f+(S.clean>70?.5:-.5)),1,5);if(st)r=Math.min(r,4);
+S.reg+=pay;D.earned+=pay;D.served++;S.total++;S.rs+=r;S.rc++;S.rep=cl(S.rep+(r>=4?.1:r>=3?.03:-.05)*(c.vip?3:1),0,5);S.clean=Math.max(0,S.clean-3);
+let up="";S.xp=(S.xp||0)+10+Math.round(tip/2);while(S.xp>=100*(S.lv||1)){S.xp-=100*(S.lv||1);S.lv=(S.lv||1)+1;S.money+=100;up=" · ⬆️ Level "+S.lv+" +₹100"}
+toast((st?"🧑‍🍳 ":"")+c.name+" gave "+r+"★ · +₹"+pay+" in till"+(!st&&D.combo>1?" · 🔥x"+D.combo:"")+up);beep(700,.08);leave(c,false);chk()}
+serve=function(){net.guest?send({t:"a",a:"serve"}):serveCore("p")};
+function cookCore(id,q){q=q||1;const m=MENU.find(x=>x.id===id);if(!m)return;if(job[m.st])return toast("Still cooking…");if(!canCook(m))return toast("Missing ingredients! Visit the market 🛒");
+for(const k in m.r)S.inv[k]-=m.r[k];const t=m.t*Math.pow(.8,S.up.speed)*q;job[m.st]={m,left:t,total:t,bonus:q<.6?2:0};beep(300);toast(m.e+" "+m.n+" started"+(q<.6?" · ✨ perfect, +2 bonus!":""))}
+const doCook=(id,q)=>net.guest?send({t:"a",a:"cook",x:id,q}):cookCore(id,q);
+cook=function(id){const m=MENU.find(x=>x.id===id);if(job[m.st])return toast("Still cooking…");if(!canCook(m))return toast("Missing ingredients! Visit the market 🛒");closePanel();m.st==="stove"?startAatal(id):doCook(id,1)};
+function startAatal(id){aat={id,x:0,d:1,t:0};$("aat").style.display="block"}
+function stopAatal(){const a=aat;if(!a)return;aat=null;$("aat").style.display="none";const d=Math.abs(a.x-.5);doCook(a.id,d<.1?.5:d<.2?.75:1)}
+function aatUpd(dt){if(!aat)return;if(D.over||!started){aat=null;$("aat").style.display="none";return}
+aat.x+=aat.d*dt*.9;if(aat.x>=1){aat.x=1;aat.d=-1}else if(aat.x<=0){aat.x=0;aat.d=1}$("aatc").style.left=aat.x*100+"%";aat.t+=dt;if(aat.t>8)stopAatal()}
+$("aat").onpointerdown=()=>stopAatal();
+interact=function(){if(aat)return stopAatal();if(!modal&&act)act.f()};$("it").onclick=()=>interact();
+
+function buyICore(k){if(!ING[k])return;const c=pr(k)*5;if(S.money<c)return;S.money-=c;D.spent+=c;S.inv[k]+=5;beep(500)}
+function buyCore(k){const u=UPS.find(x=>x[0]===k);if(!u)return;const l=S.up[k]||0,c=u[3](l);if(l>=u[2]||S.money<c)return;S.money-=c;S.up[k]=l+1;applyDec();coin();save();chk();if(k==="staff")toast("🧑‍🍳 Assistant hired!")}
+function sweepCore(){S.clean=100;toast("Shop is spotless! 🧹");beep(400)}
+function collectCore(){if(S.reg>0){toast("🧾 Collected ₹"+S.reg);S.money+=S.reg;S.reg=0;coin()}}
+buyI=function(k){if(net.guest){send({t:"a",a:"buyI",x:k});again(market,"🛒 Village market")}else{buyICore(k);market()}};
+buy=function(k){if(net.guest){send({t:"a",a:"buy",x:k});again(manage,"🏪 Shop management")}else{buyCore(k);manage()}};
+togOpen=function(){if(net.guest){send({t:"a",a:"open"});again(manage,"🏪 Shop management")}else{S.open=!S.open;toast(S.open?"Shop is OPEN":"Shop is CLOSED");manage()}};
+market=function(){panel("🛒 Village market",`<p>Money ₹${S.money}. Packs of 5 · today’s prices ×${D.pm||1}</p>`+Object.keys(ING).map(k=>`<button ${S.money<pr(k)*5?"disabled":""} onclick="buyI('${k}')">${ING[k][0]} ${ING[k][1]} ×5 · ₹${pr(k)*5} (have ${S.inv[k]})</button>`).join(""))};
+ST[3].f=()=>market();ST[4].f=()=>net.guest?send({t:"a",a:"sweep"}):sweepCore();
+regUpd=function(){if(S.reg>0&&Math.hypot(player.position.x-7.2,player.position.z-2)<3.5){if(net.guest){const t=performance.now();if(t-lastCol>1500){lastCol=t;send({t:"a",a:"col"})}}else collectCore()}};
+jobs=function(dt){for(const k in job){const j=job[k];fire[k].visible=jobBar[k].visible=!!j;if(!j)continue;j.left-=dt;jobBar[k].f.scale.x=Math.max(.01,3*Math.min(1,1-j.left/j.total));
+if(j.left<=0&&!net.guest){const n=qty()+(j.bonus||0);S.stock[j.m.id]+=n;toast(j.m.e+" "+j.m.n+" ready! ×"+n);beep(990,.2,"triangle");job[k]=null;fire[k].visible=jobBar[k].visible=false}}};
+function evUpd(){for(const e of D.ev||[]){if(e.d||D.min<e.m)continue;e.d=1;
+if(e.k==="bus"&&S.open){toast("🚌 Bus arrived — rush hour!");for(let i=0;i<3;i++)spawn()}
+else if(e.k==="vip"&&S.open&&S.day>1){toast("🧐 A food critic walked in!");spawn("vip")}
+else if(e.k==="rain"){D.wx="rain";wxApply();toast("🌧 Sudden Mazha! Chaya demand is up")}}}
+function staffUpd(dt){if(S.up.staff&&!stf){stf=mk();stf.position.set(-3,0,1.2);scene.add(stf)}if(stf)stf.visible=!!S.up.staff;
+if(!net.guest&&S.up.staff&&S.open){stT+=dt;if(stT>5){stT=0;serveCore("staff")}}}
+function hud2(){if(!started)return;const sp=MENU.find(m=>m.id===D.sp),lv=S.lv||1,np=net.on?(net.host?1+Object.keys(net.conns).length:Object.keys(net.av).length+1):0;
+const h=["Lv "+lv+" · "+(S.xp||0)+"/"+100*lv+" xp",sp?"🌟 Special: "+sp.e+" +30%":"",D.pm?"🛒 Prices ×"+D.pm:"",np?"👥 "+np+" players · "+net.code:""].filter(Boolean).join("<br>");
+if(h!==h2c){h2c=h;$("hud2").innerHTML=h}}
+
+/* ---------- multiplayer (host-authoritative co-op over WebRTC via PeerJS) ---------- */
+function loadPeer(cb){if(window.Peer)return cb();const u=["https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js","https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"];let i=0;
+(function t(){if(i>=u.length)return toast("Couldn’t load the multiplayer library. Check your internet.");const s=document.createElement("script");s.src=u[i++];s.onload=()=>cb();s.onerror=t;document.head.appendChild(s)})()}
+const mkCode=()=>{const A="ABCDEFGHJKMNPQRSTUVWXYZ23456789";let s="";for(let i=0;i<5;i++)s+=A[Math.floor(rnd()*A.length)];return s};
+const ja=r=>r?{m:MENU.find(x=>x.id===r[0]),left:r[1],total:r[2],bonus:r[3]}:null,jr=j=>j?[j.m.id,+j.left.toFixed(1),+j.total.toFixed(1),j.bonus||0]:null;
+function snap(){const pl=[[net.id,+player.position.x.toFixed(1),+player.position.z.toFixed(1),+player.rotation.y.toFixed(2),net.name]];for(const id in net.pl)pl.push([id,...net.pl[id]]);
+return{t:"s",S,D,job:{stove:jr(job.stove),fryer:jr(job.fryer)},cu:cust.map(c=>[c.id,+c.g.position.x.toFixed(1),+c.g.position.z.toFixed(1),c.state,c.order.map(m=>m.id),+c.pat.toFixed(1),c.max,c.name,c.slot,c.sx]),pl}}
+function mpRefresh(){if(modal&&$("pt").textContent==="🌐 Multiplayer")mpPanel()}
+function hostMP(){loadPeer(()=>{net.code=mkCode();toast("Starting room…");const p=net.peer=new Peer("oruchaya-"+net.code);
+p.on("open",()=>{net.on=net.host=true;net.id=p.id;net.name=pick(NAMES);net.conns={};net.pl={};mpPanel()});
+p.on("connection",c=>{c.on("open",()=>{if(Object.keys(net.conns).length>=3){c.close();return}net.conns[c.peer]=c;toast("👋 A friend joined!");mpRefresh();c.send(snap())});
+c.on("data",m=>hostMsg(c.peer,m));c.on("close",()=>drop(c.peer));c.on("error",()=>drop(c.peer))});
+p.on("disconnected",()=>{try{p.reconnect()}catch(e){}});
+p.on("error",e=>{if(e.type==="unavailable-id"){p.destroy();hostMP()}else toast("Network error: "+e.type)})})}
+function joinMP(){const code=($("rc").value||"").trim().toUpperCase();if(code.length<4)return toast("Enter the room code");
+loadPeer(()=>{toast("Connecting…");const p=net.peer=new Peer();
+p.on("open",id=>{const c=net.conn=p.connect("oruchaya-"+code,{serialization:"json"});net.id=id;net.code=code;net.name=pick(NAMES);
+const to=setTimeout(()=>{if(!net.ready){toast("Couldn’t reach that room");try{p.destroy()}catch(e){}}},10000);
+c.on("open",()=>{net.on=net.guest=true;clearTimeout(to)});c.on("data",gMsg);
+c.on("close",()=>{toast("Host left the game");setTimeout(()=>location.reload(),1800)});c.on("error",()=>toast("Connection problem"))});
+p.on("error",e=>toast(e.type==="peer-unavailable"?"Room not found":"Network error: "+e.type))})}
+function leaveMP(){if(net.guest){location.reload();return}try{net.peer.destroy()}catch(e){}net.on=net.host=false;net.conns={};net.pl={};syncAv([]);toast("Room closed");closePanel()}
+function drop(id){if(!net.conns[id])return;delete net.conns[id];delete net.pl[id];toast("A friend left the kada");mpRefresh()}
+const qm=t=>{net.guest?send({t:"m",m:net.name+": "+t}):toast(net.name+": "+t);closePanel()};
+function mpPanel(){
+if(net.on)return panel("🌐 Multiplayer",`<p>${net.host?"You are the host. Room code:<br><b style='font-size:28px;letter-spacing:5px'>"+net.code+"</b><br>Players: "+(1+Object.keys(net.conns).length)+"/4":"Connected to room <b>"+net.code+"</b>"}</p><button onclick="qm('👍 Nice!')">👍 Nice!</button><button onclick="qm('☕ Chaya ready!')">☕ Chaya ready!</button><button onclick="qm('🆘 Help at the counter!')">🆘 Help at the counter!</button><button onclick="leaveMP()">LEAVE ROOM</button>`);
+panel("🌐 Multiplayer",'<p>Co-op: everyone runs the same kada together. The host’s game is shared and saved. Needs internet.</p>'+(started?'<button onclick="hostMP()">HOST A ROOM</button>':'')+
+'<input id="rc" placeholder="Room code" maxlength="5" style="width:100%;padding:12px;margin-top:8px;border-radius:10px;border:2px solid #9a6531;font-size:18px;text-transform:uppercase;text-align:center"><button onclick="joinMP()">JOIN ROOM</button>'+(started?"":'<button class="x" onclick="title()">BACK</button>'),!started)}
+function hostMsg(id,m){if(m.t==="p")net.pl[id]=[m.x,m.z,m.r,m.n];else if(m.t==="m")toast(m.m);else if(m.t==="a")hAct(m.a,m.x,m.q)}
+function hAct(a,x,q){switch(a){case"cook":cookCore(x,q);break;case"serve":serveCore("p");break;case"buyI":buyICore(x);break;case"buy":buyCore(x);break;
+case"open":S.open=!S.open;toast(S.open?"Shop is OPEN":"Shop is CLOSED");break;case"next":if(D.over)_nd();break;case"sweep":sweepCore();break;case"col":collectCore();break}}
+function gMsg(m){if(m.t==="m")toast(m.m);else if(m.t==="s")gSnap(m)}
+function gSnap(m){const first=!net.ready,keep=S.set,wx=D.wx;
+if(first){net.ready=true;S=Object.assign(fresh(),m.S);const L=load();S.set=Object.assign(fresh().set,L&&L.set);S.tut=0;started=true;applyQ();$("panel").style.display="none";modal=false;toast("Joined room "+net.code+" 🎉")}
+else{Object.assign(S,m.S);S.set=keep}
+Object.assign(D,m.D);applyDec();if(first||D.wx!==wx)wxApply();
+job={stove:ja(m.job.stove),fryer:ja(m.job.fryer)};gSync(m.cu);syncAv(m.pl);
+if(D.over&&!net.so){net.so=true;summary()}else if(!D.over&&net.so){net.so=false;$("panel").style.display="none";modal=false}}
+function gMake(r){const order=r[4].map(id=>MENU.find(m=>m.id===id)),g=mk(),bb=bubble(order),bg=bar(0x2c2c2c,3.2,4.6),pb=bar(0x4cd16a,3,4.6);pb.renderOrder=7;g.add(bb,bg,pb);g.position.set(r[1],0,r[2]);scene.add(g);
+const c={id:r[0],g,bb,bg,pb,order,name:r[7],slot:r[8],sx:r[9],tx:r[1],tz:r[2],state:r[3],pat:r[5],max:r[6]};cust.push(c);return c}
+function gSync(rows){const ids=new Set(rows.map(r=>r[0]));for(let i=cust.length-1;i>=0;i--)if(!ids.has(cust[i].id)){rmC(cust[i]);cust.splice(i,1)}
+rows.forEach(r=>{const c=cust.find(x=>x.id===r[0])||gMake(r);c.tx=r[1];c.tz=r[2];c.state=r[3];c.pat=r[5];c.max=r[6];const v=r[3]!=="out",p=Math.max(0,c.pat/c.max);
+c.bb.visible=c.bg.visible=c.pb.visible=v;c.pb.scale.x=3*p;c.pb.material.color.setHSL(p*.33,.8,.5)})}
+const _custs=custs;custs=function(dt){if(!net.guest)return _custs(dt);const k=Math.min(1,dt*8);
+for(const c of cust){const g=c.g,dx=c.tx-g.position.x,dz=c.tz-g.position.z;if(Math.hypot(dx,dz)>.3){g.position.x+=dx*k;g.position.z+=dz*k;g.rotation.y=Math.atan2(dx,dz);g.walk=(g.walk||0)+dt*9;g.legs[0].rotation.x=Math.sin(g.walk)*.6;g.legs[1].rotation.x=-Math.sin(g.walk)*.6}
+else{g.legs.forEach(l=>l.rotation.x=0);if(c.state==="wait")g.rotation.y=Math.PI}}};
+function mkAv(r){const g=mk(),c=document.createElement("canvas");c.width=256;c.height=64;const x=c.getContext("2d"),n=r[4]||"Friend";x.font="bold 34px sans-serif";x.textAlign="center";x.lineWidth=6;x.strokeStyle="#000";x.strokeText(n,128,44);x.fillStyle="#fff";x.fillText(n,128,44);
+const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(5,1.25,1);s.position.y=5.4;s.renderOrder=8;g.add(s);g.position.set(r[1],0,r[2]);scene.add(g);return{g,tx:r[1],tz:r[2],ry:r[3]||0}}
+function rmAv(a){scene.remove(a.g);a.g.traverse(o=>{if(o.isSprite){o.material.map&&o.material.map.dispose();o.material.dispose()}})}
+function syncAv(list){const seen={};list.forEach(r=>{if(r[0]===net.id)return;seen[r[0]]=1;const a=net.av[r[0]]||(net.av[r[0]]=mkAv(r));a.tx=r[1];a.tz=r[2];a.ry=r[3]});
+for(const id in net.av)if(!seen[id]){rmAv(net.av[id]);delete net.av[id]}}
+function avUpd(dt){const k=Math.min(1,dt*9);for(const id in net.av){const a=net.av[id],g=a.g,dx=a.tx-g.position.x,dz=a.tz-g.position.z;
+if(Math.hypot(dx,dz)>.15){g.position.x+=dx*k;g.position.z+=dz*k;g.walk=(g.walk||0)+dt*10;g.legs[0].rotation.x=Math.sin(g.walk)*.6;g.legs[1].rotation.x=-Math.sin(g.walk)*.6}else g.legs.forEach(l=>l.rotation.x=0);g.rotation.y=a.ry}}
+function netTick(dt){if(!net.on)return;net.tAcc+=dt;if(net.tAcc<.12)return;net.tAcc=0;
+if(net.guest)send({t:"p",x:+player.position.x.toFixed(1),z:+player.position.z.toFixed(1),r:+player.rotation.y.toFixed(2),n:net.name});
+else{if(Object.keys(net.conns).length)bcast(snap());syncAv(Object.keys(net.pl).map(id=>[id,...net.pl[id]]))}}
+
+/* ---------- main loop (replaces V2 animate; multiplayer keeps the world running while menus are open) ---------- */
+animate=function(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);
+const sim=started&&!D.over&&(!modal||net.on);
+if(started&&!modal&&!D.over)move(dt);
+if(sim){if(!net.guest){D.min+=dt*3.75;evUpd()}staffUpd(dt);jobs(dt);custs(dt);npcUpd(dt);veh(dt);regUpd();
+if(D.wx==="rain"){const p=player.position;rain.position.set(p.x,0,p.z);for(let i=0;i<RN;i++){rp[i*3+1]-=50*dt;if(rp[i*3+1]<0)rp[i*3+1]=40}rg.attributes.position.needsUpdate=true}
+if(!net.guest&&D.min>=1260)endDay()}else staffUpd(0);
+aatUpd(dt);netTick(dt);avUpd(dt);cam();updPrompt();light();hud();hud2();renderer.render(scene,camera)};
+title();
+  <!-- ===== ORU CHAYA KADA V3 ADD-ON (gameplay + co-op multiplayer) ===== -->
+<style>
+input{user-select:text;-webkit-user-select:text}
+#hud2{top:calc(env(safe-area-inset-top,0px) + 52px);right:6px;color:#fff;background:#17251dd9;padding:5px 8px;border-radius:10px;font-size:11px;line-height:1.5;z-index:3;pointer-events:none;text-align:right}
+#aat{left:50%;top:34%;transform:translateX(-50%);width:min(300px,82%);background:#17251dee;color:#fff;padding:12px;border-radius:14px;z-index:8;text-align:center;font-size:14px;display:none;touch-action:none}
+#aatb{position:relative;height:26px;margin-top:10px;border-radius:13px;background:linear-gradient(90deg,#8b2e2e 30%,#d69b27 30% 40%,#3fbf5f 40% 60%,#d69b27 60% 70%,#8b2e2e 70%)}
+#aatc{position:absolute;top:-4px;width:6px;height:34px;margin-left:-3px;background:#fff;border-radius:3px;box-shadow:0 0 6px #000}
+</style>
+<div id="hud2" class="f"></div>
+<div id="aat" class="f">🍵 Chaya aatal! Tap when the stream is in the green<div id="aatb"><div id="aatc"></div></div></div>
+<script>
+"use strict";
+/* ---------- shared state ---------- */
+const net={on:false,host:false,guest:false,ready:false,conns:{},pl:{},av:{},tAcc:0,code:"",id:"",name:"",peer:null,conn:null,so:false};
+const TYPES={stu:{e:"🎒",p:.7,t:.5},auto:{e:"🛺",p:.65,t:2.5},eld:{e:"👴",p:1.6,t:1},vip:{e:"🧐",p:1.3,t:3,vip:1}};
+let cid=0,aat=null,stf=null,stT=0,h2c="",lastCol=0;
+UPS.push(["staff","🧑‍🍳 Hire assistant (serves for you, −₹30/day)",1,()=>300]);
+const send=m=>{try{net.conn&&net.conn.open&&net.conn.send(m)}catch(e){}};
+const bcast=m=>{for(const k in net.conns){try{net.conns[k].open&&net.conns[k].send(m)}catch(e){}}};
+const pr=k=>Math.max(1,Math.round(ING[k][2]*(D.pm||1)));
+const again=(f,t)=>setTimeout(()=>{if(modal&&$("pt").textContent===t)f()},300);
+
+/* ---------- wrappers around V2 functions ---------- */
+const _toast=toast;toast=function(m){_toast(m);if(net.host)bcast({t:"m",m})};
+const _save=save;save=function(s){if(net.guest){if(s)toast("Only the host saves the shared game");return}_save(s)};
+const _spawn=spawn;spawn=function(force){const n=cust.length;_spawn();if(cust.length<=n)return;const c=cust[cust.length-1];c.id=++cid;typeCust(c,force)};
+const _rd=resetDay;resetDay=function(){_rd();D.sp=pick(MENU.filter(open_)).id;D.pm=+(.8+rnd()*.7).toFixed(2);
+D.ev=[{m:510+(rnd()*90|0),k:"bus"},{m:700+(rnd()*120|0),k:"vip"}];if(D.wx==="sun"&&rnd()<.4)D.ev.push({m:900+(rnd()*100|0),k:"rain"})};
+const _ed=endDay;endDay=function(){if(net.guest)return;if(S.up.staff)D.rent=70;_ed()};
+const _nd=nextDay;nextDay=function(){net.guest?send({t:"a",a:"next"}):_nd()};
+const _start=start;start=function(c){_start(c);const L=(c&&load())||{};S.xp=S.xp||L.xp||0;S.lv=S.lv||L.lv||1;S.up.staff=S.up.staff||0};
+const _menu=menu;menu=function(){_menu();if(started)$("pc").insertAdjacentHTML("afterbegin",'<button onclick="mpPanel()">🌐 Multiplayer</button>')};
+const _title=title;title=function(){_title();$("pc").insertAdjacentHTML("beforeend",'<button onclick="mpPanel()">🌐 JOIN A FRIEND’S KADA</button>')};
+
+/* ---------- better gameplay ---------- */
+function typeCust(c,force){const k=force||(S.day>1&&rnd()<.45?pick(["stu","auto","eld"]):null),T=k&&TYPES[k];let ch=false;
+if(T){c.name=T.e+" "+c.name;c.max*=T.p;c.pat=c.max;c.tipx=T.t;if(T.vip){c.vip=1;c.mul=2;if(c.order.length<2)c.order.push(pick(MENU.filter(open_)));ch=true}}
+if(!(T&&T.vip)&&D.sp&&rnd()<.4){c.order[0]=MENU.find(m=>m.id===D.sp);ch=true}
+if(ch){c.g.remove(c.bb);c.bb.material.map.dispose();c.bb.material.dispose();c.bb=bubble(c.order);c.g.add(c.bb)}}
+function serveCore(by){const w=cust.filter(c=>c.state==="wait").sort((a,b)=>a.pat-b.pat);if(!w.length)return;
+const c=w.find(canMake);if(!c){if(by!=="staff")toast("Out of stock! Cook "+w[0].order.map(m=>m.e).join(" ")+" for "+w[0].name);return}
+c.order.forEach(m=>S.stock[m.id]--);const st=by==="staff",lv=S.lv||1,f=c.pat/c.max;
+const price=c.order.reduce((a,m)=>a+m.p*(m.id===D.sp?1.3:1),0)*(1+.03*Math.min(lv-1,10));
+if(!st){D.combo++;D.maxc=Math.max(D.maxc,D.combo)}
+const tip=st?0:Math.round(price*.4*f*(c.tipx||1)),pay=Math.round((price+tip)*(st?1:1+Math.min(D.combo,10)*.05)*(c.mul||1));
+let r=cl(Math.round(1+4*f+(S.clean>70?.5:-.5)),1,5);if(st)r=Math.min(r,4);
+S.reg+=pay;D.earned+=pay;D.served++;S.total++;S.rs+=r;S.rc++;S.rep=cl(S.rep+(r>=4?.1:r>=3?.03:-.05)*(c.vip?3:1),0,5);S.clean=Math.max(0,S.clean-3);
+let up="";S.xp=(S.xp||0)+10+Math.round(tip/2);while(S.xp>=100*(S.lv||1)){S.xp-=100*(S.lv||1);S.lv=(S.lv||1)+1;S.money+=100;up=" · ⬆️ Level "+S.lv+" +₹100"}
+toast((st?"🧑‍🍳 ":"")+c.name+" gave "+r+"★ · +₹"+pay+" in till"+(!st&&D.combo>1?" · 🔥x"+D.combo:"")+up);beep(700,.08);leave(c,false);chk()}
+serve=function(){net.guest?send({t:"a",a:"serve"}):serveCore("p")};
+function cookCore(id,q){q=q||1;const m=MENU.find(x=>x.id===id);if(!m)return;if(job[m.st])return toast("Still cooking…");if(!canCook(m))return toast("Missing ingredients! Visit the market 🛒");
+for(const k in m.r)S.inv[k]-=m.r[k];const t=m.t*Math.pow(.8,S.up.speed)*q;job[m.st]={m,left:t,total:t,bonus:q<.6?2:0};beep(300);toast(m.e+" "+m.n+" started"+(q<.6?" · ✨ perfect, +2 bonus!":""))}
+const doCook=(id,q)=>net.guest?send({t:"a",a:"cook",x:id,q}):cookCore(id,q);
+cook=function(id){const m=MENU.find(x=>x.id===id);if(job[m.st])return toast("Still cooking…");if(!canCook(m))return toast("Missing ingredients! Visit the market 🛒");closePanel();m.st==="stove"?startAatal(id):doCook(id,1)};
+function startAatal(id){aat={id,x:0,d:1,t:0};$("aat").style.display="block"}
+function stopAatal(){const a=aat;if(!a)return;aat=null;$("aat").style.display="none";const d=Math.abs(a.x-.5);doCook(a.id,d<.1?.5:d<.2?.75:1)}
+function aatUpd(dt){if(!aat)return;if(D.over||!started){aat=null;$("aat").style.display="none";return}
+aat.x+=aat.d*dt*.9;if(aat.x>=1){aat.x=1;aat.d=-1}else if(aat.x<=0){aat.x=0;aat.d=1}$("aatc").style.left=aat.x*100+"%";aat.t+=dt;if(aat.t>8)stopAatal()}
+$("aat").onpointerdown=()=>stopAatal();
+interact=function(){if(aat)return stopAatal();if(!modal&&act)act.f()};$("it").onclick=()=>interact();
+
+function buyICore(k){if(!ING[k])return;const c=pr(k)*5;if(S.money<c)return;S.money-=c;D.spent+=c;S.inv[k]+=5;beep(500)}
+function buyCore(k){const u=UPS.find(x=>x[0]===k);if(!u)return;const l=S.up[k]||0,c=u[3](l);if(l>=u[2]||S.money<c)return;S.money-=c;S.up[k]=l+1;applyDec();coin();save();chk();if(k==="staff")toast("🧑‍🍳 Assistant hired!")}
+function sweepCore(){S.clean=100;toast("Shop is spotless! 🧹");beep(400)}
+function collectCore(){if(S.reg>0){toast("🧾 Collected ₹"+S.reg);S.money+=S.reg;S.reg=0;coin()}}
+buyI=function(k){if(net.guest){send({t:"a",a:"buyI",x:k});again(market,"🛒 Village market")}else{buyICore(k);market()}};
+buy=function(k){if(net.guest){send({t:"a",a:"buy",x:k});again(manage,"🏪 Shop management")}else{buyCore(k);manage()}};
+togOpen=function(){if(net.guest){send({t:"a",a:"open"});again(manage,"🏪 Shop management")}else{S.open=!S.open;toast(S.open?"Shop is OPEN":"Shop is CLOSED");manage()}};
+market=function(){panel("🛒 Village market",`<p>Money ₹${S.money}. Packs of 5 · today’s prices ×${D.pm||1}</p>`+Object.keys(ING).map(k=>`<button ${S.money<pr(k)*5?"disabled":""} onclick="buyI('${k}')">${ING[k][0]} ${ING[k][1]} ×5 · ₹${pr(k)*5} (have ${S.inv[k]})</button>`).join(""))};
+ST[3].f=()=>market();ST[4].f=()=>net.guest?send({t:"a",a:"sweep"}):sweepCore();
+regUpd=function(){if(S.reg>0&&Math.hypot(player.position.x-7.2,player.position.z-2)<3.5){if(net.guest){const t=performance.now();if(t-lastCol>1500){lastCol=t;send({t:"a",a:"col"})}}else collectCore()}};
+jobs=function(dt){for(const k in job){const j=job[k];fire[k].visible=jobBar[k].visible=!!j;if(!j)continue;j.left-=dt;jobBar[k].f.scale.x=Math.max(.01,3*Math.min(1,1-j.left/j.total));
+if(j.left<=0&&!net.guest){const n=qty()+(j.bonus||0);S.stock[j.m.id]+=n;toast(j.m.e+" "+j.m.n+" ready! ×"+n);beep(990,.2,"triangle");job[k]=null;fire[k].visible=jobBar[k].visible=false}}};
+function evUpd(){for(const e of D.ev||[]){if(e.d||D.min<e.m)continue;e.d=1;
+if(e.k==="bus"&&S.open){toast("🚌 Bus arrived — rush hour!");for(let i=0;i<3;i++)spawn()}
+else if(e.k==="vip"&&S.open&&S.day>1){toast("🧐 A food critic walked in!");spawn("vip")}
+else if(e.k==="rain"){D.wx="rain";wxApply();toast("🌧 Sudden Mazha! Chaya demand is up")}}}
+function staffUpd(dt){if(S.up.staff&&!stf){stf=mk();stf.position.set(-3,0,1.2);scene.add(stf)}if(stf)stf.visible=!!S.up.staff;
+if(!net.guest&&S.up.staff&&S.open){stT+=dt;if(stT>5){stT=0;serveCore("staff")}}}
+function hud2(){if(!started)return;const sp=MENU.find(m=>m.id===D.sp),lv=S.lv||1,np=net.on?(net.host?1+Object.keys(net.conns).length:Object.keys(net.av).length+1):0;
+const h=["Lv "+lv+" · "+(S.xp||0)+"/"+100*lv+" xp",sp?"🌟 Special: "+sp.e+" +30%":"",D.pm?"🛒 Prices ×"+D.pm:"",np?"👥 "+np+" players · "+net.code:""].filter(Boolean).join("<br>");
+if(h!==h2c){h2c=h;$("hud2").innerHTML=h}}
+
+/* ---------- multiplayer (host-authoritative co-op over WebRTC via PeerJS) ---------- */
+function loadPeer(cb){if(window.Peer)return cb();const u=["https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js","https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"];let i=0;
+(function t(){if(i>=u.length)return toast("Couldn’t load the multiplayer library. Check your internet.");const s=document.createElement("script");s.src=u[i++];s.onload=()=>cb();s.onerror=t;document.head.appendChild(s)})()}
+const mkCode=()=>{const A="ABCDEFGHJKMNPQRSTUVWXYZ23456789";let s="";for(let i=0;i<5;i++)s+=A[Math.floor(rnd()*A.length)];return s};
+const ja=r=>r?{m:MENU.find(x=>x.id===r[0]),left:r[1],total:r[2],bonus:r[3]}:null,jr=j=>j?[j.m.id,+j.left.toFixed(1),+j.total.toFixed(1),j.bonus||0]:null;
+function snap(){const pl=[[net.id,+player.position.x.toFixed(1),+player.position.z.toFixed(1),+player.rotation.y.toFixed(2),net.name]];for(const id in net.pl)pl.push([id,...net.pl[id]]);
+return{t:"s",S,D,job:{stove:jr(job.stove),fryer:jr(job.fryer)},cu:cust.map(c=>[c.id,+c.g.position.x.toFixed(1),+c.g.position.z.toFixed(1),c.state,c.order.map(m=>m.id),+c.pat.toFixed(1),c.max,c.name,c.slot,c.sx]),pl}}
+function mpRefresh(){if(modal&&$("pt").textContent==="🌐 Multiplayer")mpPanel()}
+function hostMP(){loadPeer(()=>{net.code=mkCode();toast("Starting room…");const p=net.peer=new Peer("oruchaya-"+net.code);
+p.on("open",()=>{net.on=net.host=true;net.id=p.id;net.name=pick(NAMES);net.conns={};net.pl={};mpPanel()});
+p.on("connection",c=>{c.on("open",()=>{if(Object.keys(net.conns).length>=3){c.close();return}net.conns[c.peer]=c;toast("👋 A friend joined!");mpRefresh();c.send(snap())});
+c.on("data",m=>hostMsg(c.peer,m));c.on("close",()=>drop(c.peer));c.on("error",()=>drop(c.peer))});
+p.on("disconnected",()=>{try{p.reconnect()}catch(e){}});
+p.on("error",e=>{if(e.type==="unavailable-id"){p.destroy();hostMP()}else toast("Network error: "+e.type)})})}
+function joinMP(){const code=($("rc").value||"").trim().toUpperCase();if(code.length<4)return toast("Enter the room code");
+loadPeer(()=>{toast("Connecting…");const p=net.peer=new Peer();
+p.on("open",id=>{const c=net.conn=p.connect("oruchaya-"+code,{serialization:"json"});net.id=id;net.code=code;net.name=pick(NAMES);
+const to=setTimeout(()=>{if(!net.ready){toast("Couldn’t reach that room");try{p.destroy()}catch(e){}}},10000);
+c.on("open",()=>{net.on=net.guest=true;clearTimeout(to)});c.on("data",gMsg);
+c.on("close",()=>{toast("Host left the game");setTimeout(()=>location.reload(),1800)});c.on("error",()=>toast("Connection problem"))});
+p.on("error",e=>toast(e.type==="peer-unavailable"?"Room not found":"Network error: "+e.type))})}
+function leaveMP(){if(net.guest){location.reload();return}try{net.peer.destroy()}catch(e){}net.on=net.host=false;net.conns={};net.pl={};syncAv([]);toast("Room closed");closePanel()}
+function drop(id){if(!net.conns[id])return;delete net.conns[id];delete net.pl[id];toast("A friend left the kada");mpRefresh()}
+const qm=t=>{net.guest?send({t:"m",m:net.name+": "+t}):toast(net.name+": "+t);closePanel()};
+function mpPanel(){
+if(net.on)return panel("🌐 Multiplayer",`<p>${net.host?"You are the host. Room code:<br><b style='font-size:28px;letter-spacing:5px'>"+net.code+"</b><br>Players: "+(1+Object.keys(net.conns).length)+"/4":"Connected to room <b>"+net.code+"</b>"}</p><button onclick="qm('👍 Nice!')">👍 Nice!</button><button onclick="qm('☕ Chaya ready!')">☕ Chaya ready!</button><button onclick="qm('🆘 Help at the counter!')">🆘 Help at the counter!</button><button onclick="leaveMP()">LEAVE ROOM</button>`);
+panel("🌐 Multiplayer",'<p>Co-op: everyone runs the same kada together. The host’s game is shared and saved. Needs internet.</p>'+(started?'<button onclick="hostMP()">HOST A ROOM</button>':'')+
+'<input id="rc" placeholder="Room code" maxlength="5" style="width:100%;padding:12px;margin-top:8px;border-radius:10px;border:2px solid #9a6531;font-size:18px;text-transform:uppercase;text-align:center"><button onclick="joinMP()">JOIN ROOM</button>'+(started?"":'<button class="x" onclick="title()">BACK</button>'),!started)}
+function hostMsg(id,m){if(m.t==="p")net.pl[id]=[m.x,m.z,m.r,m.n];else if(m.t==="m")toast(m.m);else if(m.t==="a")hAct(m.a,m.x,m.q)}
+function hAct(a,x,q){switch(a){case"cook":cookCore(x,q);break;case"serve":serveCore("p");break;case"buyI":buyICore(x);break;case"buy":buyCore(x);break;
+case"open":S.open=!S.open;toast(S.open?"Shop is OPEN":"Shop is CLOSED");break;case"next":if(D.over)_nd();break;case"sweep":sweepCore();break;case"col":collectCore();break}}
+function gMsg(m){if(m.t==="m")toast(m.m);else if(m.t==="s")gSnap(m)}
+function gSnap(m){const first=!net.ready,keep=S.set,wx=D.wx;
+if(first){net.ready=true;S=Object.assign(fresh(),m.S);const L=load();S.set=Object.assign(fresh().set,L&&L.set);S.tut=0;started=true;applyQ();$("panel").style.display="none";modal=false;toast("Joined room "+net.code+" 🎉")}
+else{Object.assign(S,m.S);S.set=keep}
+Object.assign(D,m.D);applyDec();if(first||D.wx!==wx)wxApply();
+job={stove:ja(m.job.stove),fryer:ja(m.job.fryer)};gSync(m.cu);syncAv(m.pl);
+if(D.over&&!net.so){net.so=true;summary()}else if(!D.over&&net.so){net.so=false;$("panel").style.display="none";modal=false}}
+function gMake(r){const order=r[4].map(id=>MENU.find(m=>m.id===id)),g=mk(),bb=bubble(order),bg=bar(0x2c2c2c,3.2,4.6),pb=bar(0x4cd16a,3,4.6);pb.renderOrder=7;g.add(bb,bg,pb);g.position.set(r[1],0,r[2]);scene.add(g);
+const c={id:r[0],g,bb,bg,pb,order,name:r[7],slot:r[8],sx:r[9],tx:r[1],tz:r[2],state:r[3],pat:r[5],max:r[6]};cust.push(c);return c}
+function gSync(rows){const ids=new Set(rows.map(r=>r[0]));for(let i=cust.length-1;i>=0;i--)if(!ids.has(cust[i].id)){rmC(cust[i]);cust.splice(i,1)}
+rows.forEach(r=>{const c=cust.find(x=>x.id===r[0])||gMake(r);c.tx=r[1];c.tz=r[2];c.state=r[3];c.pat=r[5];c.max=r[6];const v=r[3]!=="out",p=Math.max(0,c.pat/c.max);
+c.bb.visible=c.bg.visible=c.pb.visible=v;c.pb.scale.x=3*p;c.pb.material.color.setHSL(p*.33,.8,.5)})}
+const _custs=custs;custs=function(dt){if(!net.guest)return _custs(dt);const k=Math.min(1,dt*8);
+for(const c of cust){const g=c.g,dx=c.tx-g.position.x,dz=c.tz-g.position.z;if(Math.hypot(dx,dz)>.3){g.position.x+=dx*k;g.position.z+=dz*k;g.rotation.y=Math.atan2(dx,dz);g.walk=(g.walk||0)+dt*9;g.legs[0].rotation.x=Math.sin(g.walk)*.6;g.legs[1].rotation.x=-Math.sin(g.walk)*.6}
+else{g.legs.forEach(l=>l.rotation.x=0);if(c.state==="wait")g.rotation.y=Math.PI}}};
+function mkAv(r){const g=mk(),c=document.createElement("canvas");c.width=256;c.height=64;const x=c.getContext("2d"),n=r[4]||"Friend";x.font="bold 34px sans-serif";x.textAlign="center";x.lineWidth=6;x.strokeStyle="#000";x.strokeText(n,128,44);x.fillStyle="#fff";x.fillText(n,128,44);
+const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(5,1.25,1);s.position.y=5.4;s.renderOrder=8;g.add(s);g.position.set(r[1],0,r[2]);scene.add(g);return{g,tx:r[1],tz:r[2],ry:r[3]||0}}
+function rmAv(a){scene.remove(a.g);a.g.traverse(o=>{if(o.isSprite){o.material.map&&o.material.map.dispose();o.material.dispose()}})}
+function syncAv(list){const seen={};list.forEach(r=>{if(r[0]===net.id)return;seen[r[0]]=1;const a=net.av[r[0]]||(net.av[r[0]]=mkAv(r));a.tx=r[1];a.tz=r[2];a.ry=r[3]});
+for(const id in net.av)if(!seen[id]){rmAv(net.av[id]);delete net.av[id]}}
+function avUpd(dt){const k=Math.min(1,dt*9);for(const id in net.av){const a=net.av[id],g=a.g,dx=a.tx-g.position.x,dz=a.tz-g.position.z;
+if(Math.hypot(dx,dz)>.15){g.position.x+=dx*k;g.position.z+=dz*k;g.walk=(g.walk||0)+dt*10;g.legs[0].rotation.x=Math.sin(g.walk)*.6;g.legs[1].rotation.x=-Math.sin(g.walk)*.6}else g.legs.forEach(l=>l.rotation.x=0);g.rotation.y=a.ry}}
+function netTick(dt){if(!net.on)return;net.tAcc+=dt;if(net.tAcc<.12)return;net.tAcc=0;
+if(net.guest)send({t:"p",x:+player.position.x.toFixed(1),z:+player.position.z.toFixed(1),r:+player.rotation.y.toFixed(2),n:net.name});
+else{if(Object.keys(net.conns).length)bcast(snap());syncAv(Object.keys(net.pl).map(id=>[id,...net.pl[id]]))}}
+
+/* ---------- main loop (replaces V2 animate; multiplayer keeps the world running while menus are open) ---------- */
+animate=function(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);
+const sim=started&&!D.over&&(!modal||net.on);
+if(started&&!modal&&!D.over)move(dt);
+if(sim){if(!net.guest){D.min+=dt*3.75;evUpd()}staffUpd(dt);jobs(dt);custs(dt);npcUpd(dt);veh(dt);regUpd();
+if(D.wx==="rain"){const p=player.position;rain.position.set(p.x,0,p.z);for(let i=0;i<RN;i++){rp[i*3+1]-=50*dt;if(rp[i*3+1]<0)rp[i*3+1]=40}rg.attributes.position.needsUpdate=true}
+if(!net.guest&&D.min>=1260)endDay()}else staffUpd(0);
+aatUpd(dt);netTick(dt);avUpd(dt);cam();updPrompt();light();hud();hud2();renderer.render(scene,camera)};
+title();
+</script>                                                                   </script>
+</body></html
